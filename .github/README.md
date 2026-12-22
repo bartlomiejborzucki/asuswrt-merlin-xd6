@@ -55,7 +55,7 @@ source /home/docker/envs/bcm-hnd.sh
 make rt-ax82_xd6
 ```
 
-The closed-source components come from ASUS GPL release 3.0.0.4.388.25573 for the XD6.
+The closed-source components come from ASUS GPL release 3.0.0.4.388.25573, the newest one available for the XD6. The models built by gnuton use 388.25817, so any fixes ASUS made only in the newer closed components are missing here. The settings change log is not available for the same reason.
 
 ## Credits and license
 

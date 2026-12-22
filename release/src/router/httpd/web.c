@@ -402,6 +402,19 @@ extern int ej_lacp_wan(int eid, webs_t wp, int argc, char_t **argv);
 #if 0
 static int nvram_check_and_set(char *name, char *value);
 #endif
+#if defined(RTAX82_XD6)
+/* The settings change log lives in web_hook.o since GPL 388.25817; the
+ * GPL 388.25573 one does not have it. */
+int nvram_modify_log(char *name, char *new, char *old, struct json_object *nvram_modify_obj)
+{
+	return 0;
+}
+
+static void handle_nvram_modify_log(struct json_object *nvram_modify_obj)
+{
+}
+#endif
+
 static int nvram_check_and_set_for_prefix(char *name, char *tmp, char *value);
 #define wan_prefix(unit, prefix)	snprintf(prefix, sizeof(prefix), "wan%d_", unit)
 

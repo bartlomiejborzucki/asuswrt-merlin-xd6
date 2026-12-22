@@ -4978,6 +4978,24 @@ enum{
 	ASUS_NV_PP_MAX
 };
 
+#if defined(RTAX82_XD6)
+/* Must match the GPL 388.25573 prebuilts: ids start at 0, no force_sign. */
+enum{
+	ASUS_PP_AUTOUPGRADE,
+	ASUS_PP_ASD,
+	ASUS_PP_AHS,
+	ASUS_PP_ACCOUNT_BINDING,
+	ASUS_PP_CONFIG_TRANSFER,
+	ASUS_PP_DDNS,
+	ASUS_PP_MAX
+};
+
+struct ASUS_PP_table {
+	char *name;
+	char *version;
+	int id;
+};
+#else
 enum{
 	ASUS_PP_AUTOUPGRADE = 1,
 	ASUS_PP_ASD = 2,
@@ -4996,6 +5014,7 @@ struct ASUS_PP_table {
 	int id;
 	int force_sign;
 };
+#endif
 extern struct ASUS_PP_table ASUS_PP_t[];
 
 extern int webapi_get_b(const int id, char *buf, size_t len);

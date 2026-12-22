@@ -19253,7 +19253,9 @@ int init_nvram2(void)
 	}
 
 	detect_vul_scan();
+#if !defined(RTAX82_XD6)	// not in the GPL 388.25573 prebuilts
 	init_asus_pp_eula();
+#endif
 
 	return 0;
 }  // end of init_nvram2
