@@ -6,7 +6,7 @@ readonly SCRIPT_VERSTAG="26112413"
 
 wget_options="-q -t 2 -T 30"
 
-fwsite="https://raw.githubusercontent.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/master/updates"
+fwsite="https://raw.githubusercontent.com/bartlomiejborzucki/asuswrt-merlin-xd6/master/updates"
 
 nvram set webs_state_update=0 # INITIALIZING
 nvram set webs_state_flag=0   # 0: Don't do upgrade  1: Do upgrade

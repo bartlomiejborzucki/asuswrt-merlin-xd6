@@ -2,9 +2,9 @@
 
 Unofficial [Asuswrt-Merlin](https://www.asuswrt-merlin.net/) builds for the **ASUS ZenWiFi XD6 v1**, based on [gnuton's 3004 tree](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng-3004.gnuton).
 
-[![XD6 firmware](https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/actions/workflows/xd6.yml/badge.svg?branch=master)](https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/actions/workflows/xd6.yml)
+[![XD6 firmware](https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/actions/workflows/xd6.yml/badge.svg?branch=master)](https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/actions/workflows/xd6.yml)
 
-**[Download from Releases](https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/releases)**
+**[Download from Releases](https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/releases)**
 
 ## Is my router supported?
 
@@ -41,7 +41,7 @@ The XD6 has no USB port. Add-ons that need USB storage, such as Entware, Diversi
 
 ## Problems
 
-Report them in [Issues](https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/issues), with the firmware version and the system log. Remove passwords and public IP addresses from the log first.
+Report them in [Issues](https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/issues), with the firmware version and the system log. Remove passwords and public IP addresses from the log first.
 
 Please do not report XD6 problems to gnuton or Asuswrt-Merlin. They do not support this model.
 

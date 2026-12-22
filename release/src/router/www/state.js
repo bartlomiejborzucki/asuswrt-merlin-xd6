@@ -1406,7 +1406,7 @@ function get_helplink(){
 }
 
 function get_Downloadlink(){
-	return "https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/releases/latest";
+	return "https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/releases/latest";
 }
 
 function Block_chars(obj, keywordArray){
