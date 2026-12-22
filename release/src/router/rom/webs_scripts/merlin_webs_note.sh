@@ -27,7 +27,7 @@ else
 	new_firm=`echo $2 | sed s/'\.'/_/g;`
 	releasenote_file=${new_firm}_note.txt
 	releasenote_file_US=$releasenote_file
-	fwsite="https://gnuton.github.io/asuswrt-merlin.ng/updates"
+	fwsite="https://raw.githubusercontent.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/master/updates"
 	fwsiteSQ=$fwsite"/test"
 fi
 	releasenote_path="/tmp/release_note.txt"

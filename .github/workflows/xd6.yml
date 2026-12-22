@@ -1,0 +1,128 @@
+name: XD6 firmware
+run-name: "XD6 firmware (${{ github.ref_name }})"
+# Fork-only workflow: builds just RT-AX82_XD6 with the upstream toolchain image.
+# Push to master or manual run -> build artifact. Tag 3004.*_xd6 -> release.
+on:
+  push:
+    branches: [master]
+    tags: ['3004.*_xd6']
+    paths-ignore:
+      - 'updates/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xd6-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build RT-AX82_XD6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    container:
+      # Keep in sync with github-actions.yml
+      image: gnuton/asuswrt-merlin-toolchains-docker:latest@sha256:8c9681987352d6eb8a38708126c9c39edd8dd28a7bf6c0cedc0e9534387f9ab3
+      env:
+        MERLINUPDATE: "y"
+        SRC: /project/repo
+        OUT: /project/out
+      options: --user root
+      volumes:
+        - /mnt:/project
+    defaults:
+      run:
+        # The build system refuses to run as root.
+        shell: gosu docker bash --noprofile --norc -e -o pipefail {0}
+    steps:
+      - name: Fix permissions
+        shell: bash --noprofile --norc -e -o pipefail {0}
+        run: chown -R docker:docker /github/home /home/docker /project
+      - name: Fetch code
+        run: |
+          rm -rf "$SRC" "$OUT"
+          mkdir -p "$SRC" "$OUT"
+          cd "$SRC"
+          git init --quiet
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout --quiet -b build FETCH_HEAD
+      - name: Set version from tag
+        if: github.ref_type == 'tag'
+        run: |
+          cd "$SRC"
+          # 3004.388.13_2-gnuton0_xd6 -> SERIALNO=388.13 EXTENDNO=2-gnuton0_xd6
+          ver="${GITHUB_REF_NAME#*.}"
+          sed -i "s/^SERIALNO=.*/SERIALNO=${ver%%_*}/;s/^EXTENDNO=.*/EXTENDNO=${ver#*_}/" release/src-rt/version.conf
+          grep -E '^(SERIALNO|EXTENDNO)=' release/src-rt/version.conf
+      - name: Build
+        run: |
+          df -h /project
+          cd "$SRC/release/src-rt-5.02axhnd.675x"
+          source /home/docker/envs/bcm-hnd.sh
+          sudo ln -sf /home/docker/am-toolchains/brcm-arm-hnd /opt/toolchains
+          make rt-ax82_xd6
+      - name: Collect image
+        run: |
+          cd "$SRC/release/src-rt-5.02axhnd.675x/image"
+          ls -l
+          # Never ship images that contain the boot loader.
+          rm -f ./*cferom*
+          cp ./RT-AX82_XD6_*.w "$OUT/"
+          cd "$OUT"
+          sha256sum ./*.w | sed 's# \./# #' > SHA256SUMS
+          cat SHA256SUMS
+          cd "$SRC"
+          CIRCLE_TAG="$GITHUB_REF_NAME" python3 tools/get-last-notes.py > "$OUT/CHANGELOG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: RT-AX82_XD6
+          path: /project/out
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: RT-AX82_XD6
+          path: out
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ZenWiFi XD6 v1 - ${{ github.ref_name }}
+          body_path: out/CHANGELOG
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') }}
+          files: |
+            out/*.w
+            out/SHA256SUMS
+      # Stable releases are announced to the router's own update check.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: ${{ !contains(github.ref_name, 'alpha') && !contains(github.ref_name, 'beta') }}
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: feed
+          sparse-checkout: updates
+      - name: Update router feed
+        if: ${{ !contains(github.ref_name, 'alpha') && !contains(github.ref_name, 'beta') }}
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME%%_*}"
+          ext="${GITHUB_REF_NAME#*_}"
+          cd feed
+          sed -i '/^RT-AX82_XD6#/d' updates/manifest2.txt
+          echo "RT-AX82_XD6#FW${ver}#EXT${ext}" >> updates/manifest2.txt
+          # 3004.388.13 + 2-gnuton0_xd6 -> 3004_388.13_2-gnuton0_xd6_note.txt
+          cp ../out/CHANGELOG "updates/${ver/./_}_${ext}_note.txt"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates
+          git diff --cached --quiet || { git commit -m "XD6 feed: ${GITHUB_REF_NAME}"; git push; }

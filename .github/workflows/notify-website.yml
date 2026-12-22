@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   dispatch:
+    if: github.repository == 'Asuswrt-Merlin/asuswrt-merlin.ng-3004.gnuton'
     runs-on: ubuntu-24.04
     steps:
       # WEBSITE_DISPATCH_MODE selects app or pat. The PAT is a fine-grained

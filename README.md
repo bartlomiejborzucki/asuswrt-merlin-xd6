@@ -1,3 +1,15 @@
+> [!IMPORTANT]
+> **Unofficial fork for the ASUS ZenWiFi XD6 v1** (`RT-AX82_XD6`, hardware A1).
+> It is the [gnuton 3004 tree](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng-3004.gnuton)
+> plus XD6 support, maintained by an XD6 owner and not endorsed or supported by
+> gnuton, RMerlin or ASUS. Please report XD6 problems here, not upstream.
+>
+> - Firmware: [Releases](https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/releases)
+>   (only XD6 images are built here; for every other model use upstream)
+> - **Not** for XD6S or XD6 V2, which use different hardware
+> - AiMesh nodes can stay on stock ASUS firmware
+> - No warranty. Keep the stock ASUS firmware at hand before flashing
+
 <p align="center">
     <img src="http://nw-dlcdnet.asus.com/plugin/productIcons/DSL-AX82U.png" alt="logo" width="200" height="150">
 </p>
