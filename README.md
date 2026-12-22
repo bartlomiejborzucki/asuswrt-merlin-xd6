@@ -1,15 +1,3 @@
-> [!IMPORTANT]
-> **Unofficial fork for the ASUS ZenWiFi XD6 v1** (`RT-AX82_XD6`, hardware A1).
-> It is the [gnuton 3004 tree](https://github.com/Asuswrt-Merlin/asuswrt-merlin.ng-3004.gnuton)
-> plus XD6 support, maintained by an XD6 owner and not endorsed or supported by
-> gnuton, RMerlin or ASUS. Please report XD6 problems here, not upstream.
->
-> - Firmware: [Releases](https://github.com/bartlomiejborzucki/asuswrt-merlin.ng-3004.gnuton/releases)
->   (only XD6 images are built here; for every other model use upstream)
-> - **Not** for XD6S or XD6 V2, which use different hardware
-> - AiMesh nodes can stay on stock ASUS firmware
-> - No warranty. Keep the stock ASUS firmware at hand before flashing
-
 <p align="center">
     <img src="http://nw-dlcdnet.asus.com/plugin/productIcons/DSL-AX82U.png" alt="logo" width="200" height="150">
 </p>
@@ -71,7 +59,6 @@ If you enjoy this project feel free to scroll all the way down and check on how 
 * [TUF-AX3000 v2](https://www.asus.com/networking-iot-servers/wifi-routers/asus-gaming-routers/tuf-gaming-ax3000-v2/)
 * [RT-AX58U v2](https://uk.store.asus.com/rt-ac58u-v2-122214131-90ig06q0-mu9b00.html)
 * [RT-AX5400](https://www.asus.com/networking-iot-servers/wifi-routers/asus-wifi-routers/rt-ax5400/)
-* [ZenWiFi XD6 v1 / RT-AX82_XD6](https://www.asus.com/networking-iot-servers/whole-home-mesh-systems/asus-zenwifi/asus-zenwifi-xd6/)
 * [ZenWiFi XT8 / RT-AX95Q v1](https://www.asus.com/Networking-IoT-Servers/Whole-Home-Mesh-WiFi-System/ZenWiFi-WiFi-Systems/ASUS-ZenWiFi-AX-XT8/)
 * [ZenWifi ET8 / RT-AXE95Q](https://www.asus.com/networking-iot-servers/whole-home-mesh-wifi-system/zenwifi-wifi-systems/asus-zenwifi-et8/)
 
