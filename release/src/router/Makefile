@@ -5348,6 +5348,8 @@ ntp-4.2.8p15-configure:
 		--bindir=/usr/sbin \
 		--libdir=/usr/lib \
 	)
+# git does not keep mtimes: do not let make regenerate the test runners (needs ruby)
+	find ntp-4.2.8p15 -name 'run-*.c' -exec touch {} +
 
 ntp-4.2.8p15-install:
 	install -D ntp-4.2.8p15/ntpdate/ntpdate $(INSTALLDIR)/ntp-4.2.8p15/usr/sbin/ntpdate
