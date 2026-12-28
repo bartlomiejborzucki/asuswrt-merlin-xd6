@@ -39,6 +39,32 @@ On an XD6 A1 with a 3004.388.11 build, used as a main router:
 
 The XD6 has no USB port. Add-ons that need USB storage, such as Entware, Diversion and Skynet, will not work.
 
+## Extras in this build
+
+Things other Merlin routers get from Entware are built into the image here. All of them are off until you turn them on.
+
+**Administration > XD6 Extras**
+
+- **Notifications** through Telegram, [ntfy](https://ntfy.sh/) or a JSON webhook (for example a Home Assistant webhook trigger). Events: router started, new device on the network, internet outage, firmware update available, high CPU temperature, WireGuard client connected. Messages that cannot be sent are queued and delivered when the internet is back.
+- **Scheduled backup** of the settings file and `/jffs` to `smb://`, `nfs://`, `ftp(s)://` or `http(s)://` (WebDAV). The archive can be encrypted with a password. It contains Wi-Fi and VPN keys, so keep the target private.
+
+**Administration > Tweaks**
+
+- **mDNS reflector**: repeats Bonjour/mDNS between the LAN and guest networks, so phones still find Chromecast, AirPlay and IoT devices kept on a separate subnet. A custom guest bridge also has to let UDP 5353 reach the router.
+- **Disable ASUS cloud link (awsiot)** and **Disable ASUS device discovery (infosvr)**. The cloud link is used by the ASUS Router app and Alexa. Device discovery is used by the ASUS Windows utilities.
+
+**Command line**
+
+- `tcpdump` is included.
+- NFS client support is included (`mount -t nfs -o nolock host:/export /tmp/mnt`).
+- `xd6-temp cpu|wl0|wl1` prints a temperature in °C. With SNMP enabled, the same values are at `NET-SNMP-EXTEND-MIB::nsExtendOutput1Line`:
+
+| Sensor | OID |
+|---|---|
+| CPU | `.1.3.6.1.4.1.8072.1.3.2.3.1.1.8.99.112.117.45.116.101.109.112` |
+| 2.4 GHz radio | `.1.3.6.1.4.1.8072.1.3.2.3.1.1.8.119.108.48.45.116.101.109.112` |
+| 5 GHz radio | `.1.3.6.1.4.1.8072.1.3.2.3.1.1.8.119.108.49.45.116.101.109.112` |
+
 ## Problems
 
 Report them in [Issues](https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/issues), with the firmware version and the system log. Remove passwords and public IP addresses from the log first.
