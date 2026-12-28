@@ -76,6 +76,15 @@ function applyRule(){
 	if (getRadioValue(document.form.dns_local_cache) != "<% nvram_get("dns_local_cache"); %>")
 		document.form.action_script.value += ";restart_dnsmasq";
 
+	if (getRadioValue(document.form.disable_awsiot) != "<% nvram_get("disable_awsiot"); %>")
+		document.form.action_script.value += ";restart_awsiot";
+
+	if (getRadioValue(document.form.disable_infosvr) != "<% nvram_get("disable_infosvr"); %>")
+		document.form.action_script.value += ";restart_infosvr";
+
+	if (getRadioValue(document.form.mdns_reflector) != "<% nvram_get("mdns_reflector"); %>")
+		document.form.action_script.value += ";restart_mdns";
+
 	document.form.submit();
 }
 
@@ -247,6 +256,27 @@ function applyRule(){
 						<td>
 							<input type="radio" name="aae_disable_force" class="input" value="1" <% nvram_match_x("", "aae_disable_force", "1", "checked"); %>><#checkbox_Yes#>
 							<input type="radio" name="aae_disable_force" class="input" value="0" <% nvram_match_x("", "aae_disable_force", "0", "checked"); %>><#checkbox_No#>
+						</td>
+					</tr>
+					<tr>
+						<th>Disable ASUS cloud link (awsiot; used by the ASUS Router app and Alexa)</th>
+						<td>
+							<input type="radio" name="disable_awsiot" class="input" value="1" <% nvram_match_x("", "disable_awsiot", "1", "checked"); %>><#checkbox_Yes#>
+							<input type="radio" name="disable_awsiot" class="input" value="0" <% nvram_match_x("", "disable_awsiot", "0", "checked"); %>><#checkbox_No#>
+						</td>
+					</tr>
+					<tr>
+						<th>Disable ASUS device discovery (infosvr, UDP 9999)</th>
+						<td>
+							<input type="radio" name="disable_infosvr" class="input" value="1" <% nvram_match_x("", "disable_infosvr", "1", "checked"); %>><#checkbox_Yes#>
+							<input type="radio" name="disable_infosvr" class="input" value="0" <% nvram_match_x("", "disable_infosvr", "0", "checked"); %>><#checkbox_No#>
+						</td>
+					</tr>
+					<tr>
+						<th>mDNS reflector: repeat Bonjour/mDNS between LAN and guest networks (default: No)</th>
+						<td>
+							<input type="radio" name="mdns_reflector" class="input" value="1" <% nvram_match_x("", "mdns_reflector", "1", "checked"); %>><#checkbox_Yes#>
+							<input type="radio" name="mdns_reflector" class="input" value="0" <% nvram_match_x("", "mdns_reflector", "0", "checked"); %>><#checkbox_No#>
 						</td>
 					</tr>
 					<tr>

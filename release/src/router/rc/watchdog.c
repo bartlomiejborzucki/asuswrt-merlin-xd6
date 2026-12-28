@@ -7265,6 +7265,8 @@ void wpasupp_check()
 void awsiot_check()
 {
 #ifdef RTCONFIG_AWSIOT
+	if (nvram_get_int("disable_awsiot"))
+		return;
 	if (!pids("awsiot"))
 		start_awsiot();
 #endif

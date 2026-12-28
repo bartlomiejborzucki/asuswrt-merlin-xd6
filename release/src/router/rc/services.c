@@ -3792,6 +3792,9 @@ int start_awsiot(void)
 
 	stop_awsiot();
 
+	/* Own key: aae_enable is rewritten on every boot. */
+	if (nvram_get_int("disable_awsiot"))
+		return 0;
 
 	ret = _eval(ev_argv, NULL, 0, &pid);
 
@@ -4160,6 +4163,9 @@ start_infosvr()
 {
 	char *infosvr_argv[] = {"/usr/sbin/infosvr", "br0", NULL};
 	pid_t pid;
+
+	if (nvram_get_int("disable_infosvr"))
+		return 0;
 
 #ifdef RTCONFIG_MODEM_BRIDGE
 	if(sw_mode() == SW_MODE_AP && nvram_get_int("modem_bridge"))
@@ -7419,6 +7425,12 @@ int generate_mdns_config(void)
 	fprintf(fp, "rlimit-nofile=768\n");
 	fprintf(fp, "rlimit-stack=4194304\n");
 	fprintf(fp, "rlimit-nproc=3\n");
+
+	/* Repeat mDNS between LAN and guest/IoT bridges. WAN is denied above. */
+	if (nvram_get_int("mdns_reflector")) {
+		fprintf(fp, "\n[reflector]\n");
+		fprintf(fp, "enable-reflector=yes\n");
+	}
 
 	append_custom_config(AVAHI_CONFIG_FN, fp);
 	fclose(fp);
@@ -18681,6 +18693,11 @@ start_write_smb_conf();
 		if(action&RC_SERVICE_START) start_awsiot();
 	}
 #endif
+	else if (strcmp(script, "infosvr") == 0)
+	{
+		if(action&RC_SERVICE_STOP) stop_infosvr();
+		if(action&RC_SERVICE_START) start_infosvr();
+	}
 #ifdef RTCONFIG_FPROBE
 	else if (strcmp(script,"fprobe") == 0)
 	{
