@@ -34,6 +34,9 @@ endif
 # amtm script
 	install -m 0700 amtm $(INSTALLDIR)/usr/sbin
 
+# XD6 fork extras: notifications, backup, temperatures
+	install -m 0755 xd6-extras xd6-notify xd6-watch xd6-backup xd6-temp $(INSTALLDIR)/usr/sbin
+
 ifeq ($(RTN14U)$(RTAC52U)$(RTAC51U)$(RTN11P)$(RTN300)$(RTN54U)$(RTAC1200HP)$(RTN56UB1)$(RTN56UB2)$(RTAC54U)$(RTAC1200)$(RTAC1200V2)$(RTAC1200GA1)$(RTAC1200GU)$(RTN11PB1)$(RTAC85U)$(RTAC85P)$(RPAC87)$(RTN800HP)$(RTACRH26),y)
 # for read/write Ralink PHY registers
 	install -D mii_mgr $(INSTALLDIR)/bin/mii_mgr

@@ -1,0 +1,151 @@
+#!/bin/sh
+# Runs every minute from cron (see xd6-extras) and sends a notification when
+# something changes. Events are picked with nvram xd6_ntf_events, a space
+# separated list of: boot newdev wan fw temp wg
+#
+# Volatile state lives in /tmp/xd6. Only the list of known MAC addresses and
+# the last announced firmware version are kept on /jffs, and they are written
+# only when they change.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+DIR=/tmp/xd6
+KEEP=/jffs/xd6
+LEASES=/var/lib/misc/dnsmasq.leases
+
+mkdir -p $DIR
+exec 9>$DIR/watch.lock
+flock -n 9 || exit 0
+
+[ "$(nvram get xd6_ntf_enable)" = 1 ] || exit 0
+
+EVENTS=" $(nvram get xd6_ntf_events) "
+on() {
+	case "$EVENTS" in *" $1 "*) return 0 ;; esac
+	return 1
+}
+
+NOW=$(date +%s)
+UP=$(cut -d. -f1 /proc/uptime)
+
+count() {
+	n=$(($(cat "$1" 2>/dev/null || echo 0) + 1))
+	echo $n > "$1"
+	echo $n
+}
+
+# --- boot -------------------------------------------------------------------
+# Wait for NTP: TLS to the notification service fails with a 1970 clock.
+if on boot && [ ! -e $DIR/boot.sent ] && [ "$(nvram get ntp_ready)" = 1 ]; then
+	: > $DIR/boot.sent
+	# Skip when notifications were switched on long after boot.
+	[ "$UP" -lt 900 ] && xd6-notify "Router started" \
+		"Firmware $(nvram get buildno)_$(nvram get extendno)"
+fi
+
+# --- new device -------------------------------------------------------------
+if on newdev; then
+	{
+		awk '{print tolower($2), $3, $4}' $LEASES 2>/dev/null
+		# Clients with a static address never show up in the leases file.
+		ip neigh show 2>/dev/null | awk '$2 == "dev" && $3 ~ /^br/ && $4 == "lladdr" &&
+			$NF != "FAILED" && $1 !~ /:/ {print tolower($5), $1, "*"}'
+	} | awk '!seen[$1]++' > $DIR/macs.now
+
+	if [ ! -s $KEEP/known_macs ]; then
+		# First run: learn what is on the network without announcing it.
+		# Give clients a few minutes to reconnect after a reboot.
+		if [ "$UP" -gt 300 ] && [ -s $DIR/macs.now ]; then
+			mkdir -p $KEEP
+			cut -d' ' -f1 $DIR/macs.now > $KEEP/known_macs
+		fi
+	else
+		new=""
+		nnew=0
+		while read -r mac ip name; do
+			grep -q "^$mac\$" $KEEP/known_macs && continue
+			echo "$mac" >> $KEEP/known_macs
+			[ "$name" = "*" ] && name="(no name)"
+			nnew=$((nnew + 1))
+			new="$new$name  $ip  $mac
+"
+		done < $DIR/macs.now
+		if [ $nnew -eq 1 ]; then
+			xd6-notify "New device: $(echo "$new" | awk 'NR == 1 {print $1}')" "$new"
+		elif [ $nnew -gt 1 ]; then
+			xd6-notify "$nnew new devices" "$new"
+		fi
+	fi
+fi
+
+# --- internet outage --------------------------------------------------------
+# Nothing can be sent while the WAN is down, so report once it is back.
+if on wan && [ "$(nvram get sw_mode)" = 1 ] && [ "$UP" -gt 300 ]; then
+	if [ "$(nvram get link_internet)" = 2 ]; then
+		if [ -s $DIR/wan.down ]; then
+			since=$(cat $DIR/wan.down)
+			xd6-notify "Internet is back" \
+				"Down for $(((NOW - since + 30) / 60)) min, since $(date -d "@$since" '+%H:%M')."
+		fi
+		rm -f $DIR/wan.down $DIR/wan.cnt
+	else
+		# Two misses in a row, so a single failed probe does not count.
+		[ "$(count $DIR/wan.cnt)" -eq 2 ] && echo $((NOW - 60)) > $DIR/wan.down
+	fi
+fi
+
+# --- firmware update --------------------------------------------------------
+if on fw && [ "$(nvram get webs_state_flag)" = 1 ]; then
+	ver=$(nvram get webs_state_info)
+	if [ -n "$ver" ] && [ "$ver" != "$(cat $KEEP/fw_seen 2>/dev/null)" ]; then
+		mkdir -p $KEEP
+		echo "$ver" > $KEEP/fw_seen
+		xd6-notify "Firmware update available" \
+			"New: $ver
+Installed: $(nvram get buildno)_$(nvram get extendno)"
+	fi
+fi
+
+# --- temperature ------------------------------------------------------------
+if on temp; then
+	t=$(xd6-temp cpu)
+	lim=$(nvram get xd6_ntf_temp)
+	case "$lim" in '' | *[!0-9]*) lim=95 ;; esac
+	if [ "${t:-0}" -ge "$lim" ]; then
+		# One alert per episode: the counter passes 3 only once.
+		[ "$(count $DIR/temp.cnt)" -eq 3 ] && xd6-notify "High temperature: $t C" \
+			"CPU has been at or above $lim C for 3 minutes."
+	elif [ "${t:-0}" -lt $((lim - 5)) ]; then
+		rm -f $DIR/temp.cnt
+	fi
+fi
+
+# --- WireGuard server: client connected -------------------------------------
+if on wg; then
+	wg show all latest-handshakes 2>/dev/null | while read -r ifc pub ts; do
+		case $ifc in wgs*) ;; *) continue ;; esac
+		[ "$ts" -gt 0 ] 2>/dev/null || continue
+		f=$DIR/wg.$(echo "$ifc$pub" | md5sum | cut -c1-16)
+		last=$(cat "$f" 2>/dev/null || echo 0)
+		echo "$ts" > "$f"
+		[ -e $DIR/wg.init ] || continue          # first pass only records
+		[ $((NOW - ts)) -lt 180 ] || continue    # handshake is fresh
+		[ $((ts - last)) -gt 900 ] || continue   # and follows 15 quiet minutes
+		name=""
+		i=1
+		while [ $i -le 10 ]; do
+			if [ "$(nvram get "${ifc}_c${i}_pub")" = "$pub" ]; then
+				name=$(nvram get "${ifc}_c${i}_name")
+				break
+			fi
+			i=$((i + 1))
+		done
+		ep=$(wg show "$ifc" endpoints | awk -v p="$pub" '$1 == p {print $2}')
+		xd6-notify "WireGuard: ${name:-client} connected" "From ${ep%:*} on $ifc."
+	done
+	: > $DIR/wg.init
+fi
+
+xd6-notify --flush
+exit 0

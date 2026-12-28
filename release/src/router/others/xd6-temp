@@ -1,0 +1,26 @@
+#!/bin/sh
+# Print one temperature in whole degrees Celsius.
+#   xd6-temp cpu | wl0 | wl1
+# Used by xd6-watch and by the snmpd "extend" entries (see rc/snmpd.c).
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+case $1 in
+cpu)
+	t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null) || exit 1
+	echo $((t / 1000))
+	;;
+wl[0-9])
+	ifname=$(nvram get "$1_ifname")
+	[ -n "$ifname" ] || exit 1
+	# The driver reports (T - 20) * 2.
+	t=$(wl -i "$ifname" phy_tempsense 2>/dev/null | cut -d' ' -f1)
+	case "$t" in '' | *[!0-9]*) exit 1 ;; esac
+	echo $((t / 2 + 20))
+	;;
+*)
+	echo "usage: xd6-temp cpu|wl0|wl1" >&2
+	exit 1
+	;;
+esac

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Entry point for the XD6 fork extras. rc runs "apply" at the end of boot and
+# the Tools > XD6 Extras page runs the other actions.
+#
+#   xd6-extras apply    register cron jobs from nvram
+#   xd6-extras test     send a test notification
+#   xd6-extras backup   run a backup now
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+case $1 in
+apply)
+	cru d xd6_watch
+	cru d xd6_backup
+	[ "$(nvram get xd6_ntf_enable)" = 1 ] &&
+		cru a xd6_watch "* * * * * /usr/sbin/xd6-watch"
+	hour=$(nvram get xd6_bak_hour)
+	case "$hour" in '' | *[!0-9]*) hour=3 ;; esac
+	[ "$hour" -le 23 ] || hour=3
+	# 1 = every day, 2 = every Sunday
+	case $(nvram get xd6_bak_enable) in
+	1) cru a xd6_backup "15 $hour * * * /usr/sbin/xd6-backup" ;;
+	2) cru a xd6_backup "15 $hour * * 0 /usr/sbin/xd6-backup" ;;
+	esac
+	;;
+test)
+	xd6-notify --test
+	;;
+backup)
+	nvram set xd6_bak_last="running"
+	xd6-backup &
+	;;
+*)
+	echo "usage: xd6-extras apply|test|backup" >&2
+	exit 1
+	;;
+esac
+exit 0

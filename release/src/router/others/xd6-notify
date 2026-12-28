@@ -1,0 +1,125 @@
+#!/bin/sh
+# Send a notification through every channel configured in nvram.
+#
+#   xd6-notify TITLE [MESSAGE]   send, queue on failure
+#   xd6-notify --flush           retry queued messages
+#   xd6-notify --test            send a test message and report per channel
+#
+# Channels: Telegram (xd6_ntf_tg_token + xd6_ntf_tg_chat), ntfy
+# (xd6_ntf_ntfy_url, optional xd6_ntf_ntfy_token) and a JSON webhook
+# (xd6_ntf_hook_url), e.g. a Home Assistant webhook trigger.
+#
+# Secrets go to curl through a config on stdin so they never show up in ps.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+DIR=/tmp/xd6
+QUEUE=$DIR/queue
+MAXQUEUE=50
+CHANNELS="tg ntfy hook"
+
+nv() { nvram get "$1" 2>/dev/null; }
+
+# Drop characters that would end the quoted value in a curl config line.
+cfg() { printf '%s' "$1" | tr -d '"\\\r\n'; }
+
+configured() {
+	case $1 in
+	tg)   [ -n "$(nv xd6_ntf_tg_token)" ] && [ -n "$(nv xd6_ntf_tg_chat)" ] ;;
+	ntfy) [ -n "$(nv xd6_ntf_ntfy_url)" ] ;;
+	hook) [ -n "$(nv xd6_ntf_hook_url)" ] ;;
+	esac
+}
+
+# deliver CHANNEL TITLE MESSAGE -> curl exit status, error text on stderr
+deliver() {
+	case $1 in
+	tg)
+		printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$(cfg "$(nv xd6_ntf_tg_token)")" |
+			curl -fsS -m 20 -o /dev/null -K - \
+				--data-urlencode "chat_id=$(nv xd6_ntf_tg_chat)" \
+				--data-urlencode "text=$2
+$3"
+		;;
+	ntfy)
+		{
+			printf 'url = "%s"\n' "$(cfg "$(nv xd6_ntf_ntfy_url)")"
+			tok=$(nv xd6_ntf_ntfy_token)
+			[ -n "$tok" ] && printf 'header = "Authorization: Bearer %s"\n' "$(cfg "$tok")"
+		} | curl -fsS -m 20 -o /dev/null -K - -H "Title: $2" --data-binary "${3:-$2}"
+		;;
+	hook)
+		body=$(jq -cn --arg t "$2" --arg m "$3" --arg h "$HOST" \
+			'{title: $t, message: $m, host: $h}') || return 1
+		printf 'url = "%s"\n' "$(cfg "$(nv xd6_ntf_hook_url)")" |
+			curl -fsS -m 20 -o /dev/null -K - \
+				-H 'Content-Type: application/json' --data-binary "$body"
+		;;
+	esac
+}
+
+enqueue() {
+	mkdir -p $QUEUE
+	n=$(ls $QUEUE | wc -l)
+	[ "$n" -ge $MAXQUEUE ] && rm -f "$QUEUE/$(ls $QUEUE | head -n 1)"
+	f=$QUEUE/$(date +%s).$$.$1
+	{ echo "$2"; echo "$3"; } > "$f"
+}
+
+flush() {
+	[ -d $QUEUE ] || return 0
+	for f in $(ls $QUEUE); do
+		ch=${f##*.}
+		ts=${f%%.*}
+		title=$(head -n 1 "$QUEUE/$f")
+		msg=$(tail -n +2 "$QUEUE/$f")
+		# Still offline: keep the rest for the next run.
+		deliver "$ch" "$title" "$msg
+(delayed, from $(date -d "@$ts" '+%H:%M'))" 2>/dev/null || return 1
+		rm -f "$QUEUE/$f"
+	done
+}
+
+mkdir -p $DIR
+HOST=$(nv lan_hostname)
+[ -n "$HOST" ] || HOST=$(nv productid)
+
+case $1 in
+--flush)
+	flush
+	exit $?
+	;;
+--test)
+	out=""
+	for ch in $CHANNELS; do
+		configured $ch || continue
+		if err=$(deliver $ch "$HOST: test" "Notifications work." 2>&1); then
+			out="$out $ch:OK"
+		else
+			out="$out $ch:FAILED($(printf '%s' "$err" | tr -cd 'A-Za-z0-9 .:_-' | cut -c1-60))"
+		fi
+	done
+	[ -n "$out" ] || out=" no channel configured"
+	nvram set xd6_ntf_last="$(date '+%Y-%m-%d %H:%M')$out"
+	echo "$out"
+	exit 0
+	;;
+"")
+	echo "usage: xd6-notify TITLE [MESSAGE] | --flush | --test" >&2
+	exit 1
+	;;
+esac
+
+[ "$(nv xd6_ntf_enable)" = 1 ] || exit 0
+
+rc=0
+for ch in $CHANNELS; do
+	configured $ch || continue
+	if ! deliver $ch "$HOST: $1" "$2" 2>/dev/null; then
+		enqueue $ch "$HOST: $1" "$2"
+		rc=1
+	fi
+done
+logger -t xd6-notify "$1"
+exit $rc

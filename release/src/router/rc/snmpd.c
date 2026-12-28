@@ -108,6 +108,11 @@ void start_snmpd(void)
 	if(strlen(nvram_safe_get("sysContact")))
 		fprintf(fp, "sysContact %s\n", nvram_safe_get("sysContact"));
 
+	/* Temperatures in degrees C: NET-SNMP-EXTEND-MIB::nsExtendOutput1Line */
+	fprintf(fp, "extend cpu-temp /usr/sbin/xd6-temp cpu\n");
+	fprintf(fp, "extend wl0-temp /usr/sbin/xd6-temp wl0\n");
+	fprintf(fp, "extend wl1-temp /usr/sbin/xd6-temp wl1\n");
+
 	append_custom_config("snmpd.conf", fp);
 	fclose(fp);
 	use_custom_config("snmpd.conf", "/tmp/snmpd.conf");

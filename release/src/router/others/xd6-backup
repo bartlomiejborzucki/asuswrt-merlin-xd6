@@ -1,0 +1,137 @@
+#!/bin/sh
+# Back up the router settings and /jffs to a NAS or a server.
+#
+# One archive per run: <hostname>-YYYYmmdd-HHMM.tar with
+#   settings.cfg   same file as Administration > Restore/Save > Save setting
+#   jffs.tar.gz    scripts, addons and certificates (logs left out)
+#
+# Target is nvram xd6_bak_url:
+#   smb://host/share[/dir]    mounted with cifs, old archives pruned
+#   nfs://host/export[/dir]   mounted with nfs, old archives pruned
+#   ftp:// ftps:// http:// https://   uploaded with curl (no pruning)
+# Login: xd6_bak_user / xd6_bak_pass. With xd6_bak_key set the archive is
+# encrypted (openssl aes-256-cbc, pbkdf2) and gets an .enc suffix.
+#
+# The archive holds Wi-Fi keys, VPN keys and the admin password hash.
+# The smb password is briefly visible in ps while mount runs.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+DIR=/tmp/xd6
+WORK=$DIR/bak
+MNT=$DIR/mnt
+
+nv() { nvram get "$1" 2>/dev/null; }
+
+finish() { # STATUS TEXT
+	umount $MNT 2>/dev/null
+	rm -rf $WORK
+	nvram set xd6_bak_last="$(date '+%Y-%m-%d %H:%M') $1: $2"
+	logger -t xd6-backup "$1: $2"
+	[ "$1" = OK ] && exit 0
+	xd6-notify "Backup failed" "$2"
+	exit 1
+}
+
+mkdir -p $DIR
+exec 9>$DIR/backup.lock
+flock -n 9 || exit 0
+
+url=$(nv xd6_bak_url)
+user=$(nv xd6_bak_user)
+pass=$(nv xd6_bak_pass)
+keep=$(nv xd6_bak_keep)
+case "$keep" in '' | *[!0-9]* | 0) keep=14 ;; esac
+[ -n "$url" ] || finish FAILED "no target set"
+
+scheme=${url%%://*}
+rest=${url#*://}
+rest=${rest%/}
+host=${rest%%/*}
+path=${rest#*/}
+[ "$path" = "$rest" ] && path=""
+
+name=$(nv lan_hostname)
+[ -n "$name" ] || name=$(nv productid)
+name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9_-' '_')
+file=$name-$(date +%Y%m%d-%H%M).tar
+
+# --- build the archive in RAM -------------------------------------------------
+rm -rf $WORK
+mkdir -p $WORK
+nvram save $WORK/settings.cfg >/dev/null 2>&1 || finish FAILED "nvram save failed"
+cat > $WORK/exclude <<EOF
+jffs/syslog.log
+jffs/syslog.log-1
+jffs/.sys/diag_db
+jffs/.sys/RTT_STABILITY
+EOF
+parts=settings.cfg
+if [ "$(nv xd6_bak_jffs)" != 0 ]; then
+	tar -czf $WORK/jffs.tar.gz -C / -X $WORK/exclude jffs 2>/dev/null
+	[ -s $WORK/jffs.tar.gz ] && parts="$parts jffs.tar.gz"
+fi
+tar -cf $WORK/$file -C $WORK $parts 2>/dev/null
+[ -s $WORK/$file ] || finish FAILED "could not create the archive"
+
+key=$(nv xd6_bak_key)
+if [ -n "$key" ]; then
+	XD6KEY=$key openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:XD6KEY \
+		-in $WORK/$file -out $WORK/$file.enc 2>/dev/null ||
+		finish FAILED "encryption failed"
+	rm -f $WORK/$file
+	file=$file.enc
+fi
+size=$(($(wc -c < $WORK/$file) / 1024))
+
+# --- store it -------------------------------------------------------------------
+store_mounted() { # SUBDIR
+	dst=$MNT${1:+/$1}
+	mkdir -p "$dst" 2>/dev/null
+	cp $WORK/$file "$dst/" || finish FAILED "could not write to $scheme://$host"
+	# Keep the newest $keep archives made by this router.
+	ls "$dst" | grep "^$name-[0-9]\{8\}-[0-9]\{4\}\.tar" | sort -r |
+		tail -n +$((keep + 1)) | while read -r old; do rm -f "$dst/$old"; done
+}
+
+mkdir -p $MNT
+case $scheme in
+smb)
+	share=${path%%/*}
+	sub=${path#*/}
+	[ "$sub" = "$path" ] && sub=""
+	[ -n "$share" ] || finish FAILED "smb target needs a share name"
+	grep -qw cifs /proc/filesystems || modprobe cifs 2>/dev/null
+	ok=0
+	# Current NAS firmware refuses SMB1, old devices only speak SMB1.
+	for vers in 3.0 2.1 1.0; do
+		mount -t cifs "//$host/$share" $MNT \
+			-o "username=${user:-guest},password=$pass,vers=$vers,iocharset=utf8" 2>/dev/null &&
+			ok=1 && break
+	done
+	[ $ok = 1 ] || finish FAILED "cannot mount //$host/$share"
+	store_mounted "$sub"
+	;;
+nfs)
+	grep -qw nfs /proc/filesystems || modprobe nfs 2>/dev/null
+	mount -t nfs -o nolock,vers=3 "$host:/$path" $MNT 2>/dev/null ||
+		finish FAILED "cannot mount $host:/$path"
+	store_mounted ""
+	;;
+ftp | ftps | http | https)
+	# Login through a config on stdin keeps the password out of ps.
+	{
+		printf 'url = "%s/%s"\n' "$(printf '%s' "$url" | tr -d '"\\')" "$file"
+		[ -n "$user" ] && printf 'user = "%s:%s"\n' \
+			"$(printf '%s' "$user" | sed 's/[\\"]/\\&/g')" \
+			"$(printf '%s' "$pass" | sed 's/[\\"]/\\&/g')"
+	} | curl -fsS -m 300 -o /dev/null --ftp-create-dirs -T $WORK/$file -K - 2>/dev/null ||
+		finish FAILED "upload to $scheme://$host failed"
+	;;
+*)
+	finish FAILED "unknown target type: $scheme"
+	;;
+esac
+
+finish OK "$file, $size KB"

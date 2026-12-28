@@ -11518,6 +11518,9 @@ start_services(void)
 	system("fsmd");
 #endif
 
+	/* XD6 fork extras: cron jobs for notifications and backup. */
+	eval("/usr/sbin/xd6-extras", "apply");
+
 	run_custom_script("services-start", 0, NULL, NULL);
 
 	return 0;
@@ -18697,6 +18700,11 @@ start_write_smb_conf();
 	{
 		if(action&RC_SERVICE_STOP) stop_infosvr();
 		if(action&RC_SERVICE_START) start_infosvr();
+	}
+	else if (strncmp(script, "xd6", 3) == 0)
+	{
+		/* xd6apply, xd6test, xd6backup: see /usr/sbin/xd6-extras */
+		if(action&RC_SERVICE_START) eval("/usr/sbin/xd6-extras", script + 3);
 	}
 #ifdef RTCONFIG_FPROBE
 	else if (strcmp(script,"fprobe") == 0)
