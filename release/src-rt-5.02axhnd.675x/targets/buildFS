@@ -451,7 +451,13 @@ if [ "$BUILD_NAME" == "RT-AX82_XD6" ] || [ "$BUILD_NAME" == "RT-AX82_XD6S" ]; th
 	rm -rf $TARGETS_DIR/$ROOTFS/lib/modules/4.1.52/kernel/drivers/usb/mon
 	rm -rf $TARGETS_DIR/$ROOTFS/lib/modules/4.1.52/kernel/drivers/usb/storage
 	rm -rf $TARGETS_DIR/$ROOTFS/lib/modules/4.1.52/kernel/drivers/net/bonding
-	rm -rf $TARGETS_DIR/$ROOTFS/lib/modules/4.1.52/kernel/fs
+	# No USB port, so a NAS share is the only storage: keep the CIFS and NFS clients.
+	for d in $TARGETS_DIR/$ROOTFS/lib/modules/4.1.52/kernel/fs/*; do
+		case ${d##*/} in
+		cifs|nfs|lockd|nfs_common) ;;
+		*) rm -rf $d ;;
+		esac
+	done
 	rm -rf $TARGETS_DIR/$ROOTFS/rom/etc/wlan/nvram
 	rm -rf $TARGETS_DIR/$ROOTFS/usr/lib/libusb*
 	rm -rf $TARGETS_DIR/$ROOTFS/usr/sbin/mk*
