@@ -15,8 +15,11 @@ DC_SHA := 3ac00a25fa45aeebd67bc9f748c33d650f66e2e1d4ab1b568c0e1e18dac7a75c
 # router needs to join a tailnet, route its LAN and act as an exit node.
 TS_FEATURES := osrouter,nattraversal,udptransport,iptables,advertiseroutes,advertiseexitnode,useroutes,useexitnode,bakedroots,dns,dnsresolvecache,portmapper,cachenetmap,health,ipnbus,syslog,peerapiserver,peerapiclient,listenrawdisco,gro,c2n,tailnetlock
 
+# Directory of this Makefile, for the files kept next to it.
+SRC := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 W := $(CURDIR)/work
 GO := $(W)/go/bin/go
+FIPS_DRBG := $(W)/go/src/crypto/internal/fips140/drbg
 # The build host runs the compiler; the router is a 32-bit ARMv7 with VFP.
 GOENV := env -u LD_LIBRARY_PATH HOME=$(W) GOPATH=$(W)/gopath GOCACHE=$(W)/gocache GOTOOLCHAIN=local CGO_ENABLED=0
 CROSS := GOOS=linux GOARCH=arm GOARM=7
@@ -31,6 +34,14 @@ $(GO):
 	$(call fetch,$(W)/go.tgz,https://go.dev/dl/go$(GO_VER).linux-amd64.tar.gz,$(GO_SHA))
 	tar -xzf $(W)/go.tgz -C $(W)
 	$(RM) $(W)/go.tgz
+	# Go keeps a 32 MB scratch buffer for FIPS 140-3 entropy in the BSS of
+	# every program that links crypto. The router runs with
+	# vm.overcommit_memory=2 and a 256 MB commit limit, so each process is
+	# charged those 32 MB in full and a second Go program no longer starts.
+	# FIPS mode is not used here: leave that file out and add a stub.
+	sed -i 's|^//go:build !wasm$$|//go:build xd6_fips_entropy|' $(FIPS_DRBG)/entropy_fips140.go
+	grep -q '^//go:build xd6_fips_entropy$$' $(FIPS_DRBG)/entropy_fips140.go
+	cp $(SRC)/entropy_xd6.go $(FIPS_DRBG)/
 	touch $@
 
 tailscaled: $(GO)
