@@ -1,0 +1,93 @@
+#!/bin/sh
+# Firmware updates from this fork's GitHub releases.
+#
+#   xd6-update check      ask the update feed for a newer release
+#   xd6-update download   fetch the newer image and verify its SHA256
+#   xd6-update install    download, verify, then flash and reboot
+#
+# nvram: xd6_upd_last. The image is checked against the SHA256SUMS file of
+# the same release before anything is written to flash.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+D=/tmp/xd6
+FW=$D/firmware.w
+REPO=https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6
+
+mkdir -p $D
+
+say() {
+	nvram set xd6_upd_last="$(date '+%Y-%m-%d %H:%M') $1"
+	logger -t xd6-update "$1"
+}
+
+check() {
+	/usr/sbin/webs_update.sh >/dev/null 2>&1
+	# A newer release with a missing note file also sets the error flag.
+	[ "$(nvram get webs_state_flag)" = 1 ] && return 0
+	if [ "$(nvram get webs_state_error)" != 0 ]; then
+		say "FAILED: cannot read the update feed"
+	else
+		say "no newer release"
+	fi
+	return 1
+}
+
+download() {
+	# 3004_388_13_2-gnuton0_xd6 -> 3004.388.13_2-gnuton0_xd6
+	tag=$(nvram get webs_state_info | sed 's/_/./; s/_/./')
+	case $tag in
+	3004.*_xd6) ;;
+	*)
+		say "FAILED: unexpected release name $tag"
+		return 1
+		;;
+	esac
+	rm -f $FW $D/SHA256SUMS
+	if ! curl -fsSL --connect-timeout 15 --max-time 60 "$REPO/releases/download/$tag/SHA256SUMS" -o $D/SHA256SUMS; then
+		say "FAILED: release $tag has no SHA256SUMS"
+		return 1
+	fi
+	file=$(awk '$2 ~ /^RT-AX82_XD6_[A-Za-z0-9._-]+\.w$/ {print $2; exit}' $D/SHA256SUMS)
+	want=$(awk -v f="$file" '$2 == f {print $1; exit}' $D/SHA256SUMS)
+	if [ -z "$file" ] || [ ${#want} -ne 64 ]; then
+		say "FAILED: no XD6 image in release $tag"
+		return 1
+	fi
+	say "downloading $tag"
+	if ! curl -fsSL --connect-timeout 15 --max-time 900 "$REPO/releases/download/$tag/$file" -o $FW; then
+		rm -f $FW
+		say "FAILED: cannot download $file"
+		return 1
+	fi
+	got=$(openssl dgst -sha256 $FW | awk '{print $NF}')
+	if [ "$got" != "$want" ]; then
+		rm -f $FW
+		say "FAILED: checksum mismatch for $file"
+		return 1
+	fi
+	say "$tag downloaded and verified"
+	return 0
+}
+
+case $1 in
+check)
+	check && say "release $(nvram get webs_state_info | sed 's/_/./; s/_/./') is available"
+	;;
+download)
+	check && download
+	;;
+install)
+	check && download || exit 1
+	say "installing, the router restarts in a few minutes"
+	# Same path as an upload on the Firmware Upgrade page.
+	mv $FW /tmp/linux.trx
+	service restart_upgrade
+	;;
+*)
+	echo "usage: xd6-update check|download|install" >&2
+	exit 1
+	;;
+esac
+exit 0

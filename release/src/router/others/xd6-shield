@@ -1,0 +1,140 @@
+#!/bin/sh
+# Drops traffic from and to addresses on public blocklists (FireHOL), using an
+# ipset. IPv4 only.
+#
+#   xd6-shield sync            load or unload the set to match nvram
+#   xd6-shield update          download the lists and reload the set
+#   xd6-shield firewall WANIF  add the iptables rules (run by rc)
+#   xd6-shield status          print the set size and the packet counters
+#
+# nvram: xd6_shd_enable, xd6_shd_level (1 or 2), xd6_shd_allow (addresses or
+# networks that are never blocked), xd6_shd_last.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+D=/tmp/xd6
+CACHE=/jffs/xd6/shield.gz
+SET=xd6_shield
+OK=xd6_shield_ok
+BASE=https://raw.githubusercontent.com/firehol/blocklist-ipsets/master
+
+mkdir -p $D /jffs/xd6
+
+enabled() {
+	[ "$(nvram get xd6_shd_enable)" = 1 ]
+}
+
+sets() {
+	modprobe xt_set 2>/dev/null
+	ipset -! create $SET hash:net family inet hashsize 16384 maxelem 262144
+	ipset -! create $OK hash:net family inet
+	ipset flush $OK
+	for a in $(nvram get xd6_shd_allow); do
+		ipset -! add $OK "$a" 2>/dev/null
+	done
+}
+
+# stdin: one address or network per line. Private and reserved ranges are
+# removed: the lists carry them as "bogons", and they are our own LAN, the
+# CGNAT range of some providers and Tailscale.
+clean() {
+	awk -F'[./]' '
+	/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ {
+		if ($1 == 0 || $1 == 10 || $1 == 127 || $1 >= 224) next
+		if ($1 == 100 && $2 >= 64 && $2 <= 127) next
+		if ($1 == 169 && $2 == 254) next
+		if ($1 == 172 && $2 >= 16 && $2 <= 31) next
+		if ($1 == 192 && $2 == 168) next
+		if (NF == 5 && $5 < 8) next
+		print
+	}' | sort -u
+}
+
+# $1: file with clean entries
+load() {
+	{
+		echo "create ${SET}_new hash:net family inet hashsize 16384 maxelem 262144"
+		sed "s/^/add ${SET}_new /" "$1"
+	} > $D/shield.restore
+	ipset -! destroy ${SET}_new 2>/dev/null
+	ipset restore < $D/shield.restore || return 1
+	ipset swap ${SET}_new $SET && ipset destroy ${SET}_new
+	rm -f $D/shield.restore
+}
+
+case $1 in
+sync)
+	if enabled; then
+		sets
+		n=$(ipset list $SET -t | awk '/^Number of entries/ {print $4}')
+		level=$(nvram get xd6_shd_level)
+		if [ "$n" = 0 ] && [ -s $CACHE ] && [ ! -f $D/shield.sig ]; then
+			# After a boot: the copy on flash is good until the nightly update.
+			gunzip -c $CACHE > $D/shield.list && load $D/shield.list &&
+				echo "$level" > $D/shield.sig
+			rm -f $D/shield.list
+		elif [ "$n" = 0 ] || [ "$level" != "$(cat $D/shield.sig 2>/dev/null)" ]; then
+			"$0" update
+		fi
+	else
+		rm -f $CACHE $D/shield.sig
+	fi
+	;;
+update)
+	enabled || exit 0
+	exec 9> $D/shield.lock
+	flock -n 9 || exit 0
+	sets
+	lists=firehol_level1
+	[ "$(nvram get xd6_shd_level)" = 2 ] && lists="$lists firehol_level2"
+	: > $D/shield.raw
+	for l in $lists; do
+		if ! curl -fsSL --connect-timeout 15 --max-time 120 "$BASE/$l.netset" >> $D/shield.raw; then
+			nvram set xd6_shd_last="$(date '+%Y-%m-%d %H:%M') FAILED: cannot download $l"
+			rm -f $D/shield.raw
+			exit 1
+		fi
+	done
+	clean < $D/shield.raw > $D/shield.list
+	rm -f $D/shield.raw
+	n=$(wc -l < $D/shield.list)
+	# A list this short is a broken download, not a quiet day.
+	if [ "$n" -lt 500 ] || ! load $D/shield.list; then
+		nvram set xd6_shd_last="$(date '+%Y-%m-%d %H:%M') FAILED: bad list ($n entries)"
+		rm -f $D/shield.list
+		exit 1
+	fi
+	gzip -c $D/shield.list > $D/shield.gz
+	cmp -s $D/shield.gz $CACHE || cp $D/shield.gz $CACHE
+	rm -f $D/shield.list $D/shield.gz
+	nvram get xd6_shd_level > $D/shield.sig
+	nvram set xd6_shd_last="$(date '+%Y-%m-%d %H:%M') $n networks blocked"
+	;;
+firewall)
+	wan=$2
+	for c in XD6SHIELD_IN XD6SHIELD_OUT; do
+		iptables -N $c 2>/dev/null || iptables -F $c
+	done
+	enabled && [ -n "$wan" ] || exit 0
+	sets
+	iptables -A XD6SHIELD_IN -m set --match-set $OK src -j RETURN
+	iptables -A XD6SHIELD_IN -m set --match-set $SET src -j DROP
+	iptables -A XD6SHIELD_OUT -m set --match-set $OK dst -j RETURN
+	iptables -A XD6SHIELD_OUT -m set --match-set $SET dst -j REJECT
+	iptables -I INPUT -i "$wan" -j XD6SHIELD_IN
+	iptables -I FORWARD -i "$wan" -j XD6SHIELD_IN
+	iptables -I FORWARD -o "$wan" -j XD6SHIELD_OUT
+	iptables -I OUTPUT -o "$wan" -j XD6SHIELD_OUT
+	;;
+status)
+	ipset list $SET -t 2>/dev/null | grep -E '^(Name|Number of entries)'
+	iptables -nvxL XD6SHIELD_IN 2>/dev/null | awk '$3 == "DROP" {print "dropped from WAN: " $1 " packets"}'
+	iptables -nvxL XD6SHIELD_OUT 2>/dev/null | awk '$3 == "REJECT" {print "refused to WAN: " $1 " packets"}'
+	;;
+*)
+	echo "usage: xd6-shield sync|update|firewall WANIF|status" >&2
+	exit 1
+	;;
+esac
+exit 0

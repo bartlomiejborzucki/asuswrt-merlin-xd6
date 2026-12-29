@@ -1,20 +1,49 @@
 #!/bin/sh
-# Entry point for the XD6 fork extras. rc runs "apply" at the end of boot and
-# the Tools > XD6 Extras page runs the other actions.
+# Entry point for the XD6 fork extras.
 #
-#   xd6-extras apply    register cron jobs from nvram
-#   xd6-extras test     send a test notification
-#   xd6-extras backup   run a backup now
+# Run by rc:
+#   xd6-extras apply           end of boot, and after a settings page is saved
+#   xd6-extras dnsmasq FILE    after dnsmasq.conf is written
+#   xd6-extras firewall WANIF  after the firewall is loaded
+# Run by cron:
+#   xd6-extras health          keeps Tailscale, DoH and the lists in place
+# Run by the buttons on the XD6 pages, as rc action start_xd6<name>:
+#   test backup adbupdate shdupdate tsstatus tslogout updcheck upddownload updinstall
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 
-case $1 in
-apply)
-	cru d xd6_watch
-	cru d xd6_backup
-	[ "$(nvram get xd6_ntf_enable)" = 1 ] &&
-		cru a xd6_watch "* * * * * /usr/sbin/xd6-watch"
+D=/tmp/xd6
+mkdir -p $D
+
+on() {
+	[ "$(nvram get "$1")" = 1 ]
+}
+
+# What dnsmasq.conf should carry right now.
+dns_want() {
+	s=
+	on xd6_adb_enable && [ -s $D/adblock.conf ] && s=adb
+	# The built-in DNS over TLS (stubby) wins over DoH.
+	on xd6_doh_enable && [ -f $D/doh.ok ] && ! on dnspriv_enable && s="$s doh"
+	echo "$s"
+}
+
+fw_want() {
+	echo "shd=$(nvram get xd6_shd_enable) ts=$(nvram get xd6_ts_enable)"
+}
+
+# rc is busy while it runs us, so restarts are asked for from the background.
+settle_restarts() {
+	[ "$(fw_want)" = "$(cat $D/fw.sig 2>/dev/null)" ] || service restart_firewall >/dev/null 2>&1
+	[ "$(dns_want)" = "$(cat $D/dns.sig 2>/dev/null)" ] || service restart_dnsmasq >/dev/null 2>&1
+}
+
+cron_jobs() {
+	for j in xd6_watch xd6_backup xd6_adblock xd6_shield xd6_health; do
+		cru d $j
+	done
+	on xd6_ntf_enable && cru a xd6_watch "* * * * * /usr/sbin/xd6-watch"
 	hour=$(nvram get xd6_bak_hour)
 	case "$hour" in '' | *[!0-9]*) hour=3 ;; esac
 	[ "$hour" -le 23 ] || hour=3
@@ -23,6 +52,57 @@ apply)
 	1) cru a xd6_backup "15 $hour * * * /usr/sbin/xd6-backup" ;;
 	2) cru a xd6_backup "15 $hour * * 0 /usr/sbin/xd6-backup" ;;
 	esac
+	on xd6_adb_enable && cru a xd6_adblock "23 4 * * * /usr/sbin/xd6-adblock update"
+	on xd6_shd_enable && cru a xd6_shield "37 4 * * * /usr/sbin/xd6-shield update"
+	if on xd6_ts_enable || on xd6_doh_enable || on xd6_adb_enable || on xd6_shd_enable; then
+		cru a xd6_health "*/2 * * * * /usr/sbin/xd6-extras health"
+	fi
+}
+
+case $1 in
+apply)
+	cron_jobs
+	"$0" settle >/dev/null 2>&1 &
+	;;
+settle)
+	# One at a time: a second save waits for the first to finish.
+	exec 9> $D/settle.lock
+	flock 9
+	sleep 2
+	xd6-shield sync
+	xd6-adblock sync
+	xd6-doh sync
+	xd6-tailscale sync
+	settle_restarts
+	;;
+health)
+	exec 9> $D/settle.lock
+	flock -n 9 || exit 0
+	on xd6_doh_enable && xd6-doh check
+	on xd6_ts_enable && xd6-tailscale sync
+	# Lists that could not be downloaded at boot are tried again here.
+	on xd6_adb_enable && xd6-adblock sync
+	on xd6_shd_enable && xd6-shield sync
+	settle_restarts
+	;;
+dnsmasq)
+	f=$2
+	[ -f "$f" ] || exit 0
+	want=$(dns_want)
+	case " $want " in
+	*" adb "*) echo "conf-file=$D/adblock.conf" >> "$f" ;;
+	esac
+	case " $want " in
+	*" doh "*)
+		sed -i 's|^servers-file=.*|server=127.0.1.2|; s|^resolv-file=.*|no-resolv|' "$f"
+		;;
+	esac
+	echo "$want" > $D/dns.sig
+	;;
+firewall)
+	xd6-shield firewall "$2"
+	xd6-tailscale firewall "$2"
+	fw_want > $D/fw.sig
 	;;
 test)
 	xd6-notify --test
@@ -31,8 +111,26 @@ backup)
 	nvram set xd6_bak_last="running"
 	xd6-backup &
 	;;
+adbupdate)
+	nvram set xd6_adb_last="updating"
+	xd6-adblock update >/dev/null 2>&1 &
+	;;
+shdupdate)
+	nvram set xd6_shd_last="updating"
+	xd6-shield update >/dev/null 2>&1 &
+	;;
+tsstatus)
+	xd6-tailscale status
+	;;
+tslogout)
+	xd6-tailscale logout
+	;;
+updcheck | upddownload | updinstall)
+	nvram set xd6_upd_last="working"
+	xd6-update "${1#upd}" >/dev/null 2>&1 &
+	;;
 *)
-	echo "usage: xd6-extras apply|test|backup" >&2
+	echo "usage: xd6-extras apply|health|dnsmasq FILE|firewall WANIF|<page action>" >&2
 	exit 1
 	;;
 esac

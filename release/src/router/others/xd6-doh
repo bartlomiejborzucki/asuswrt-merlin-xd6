@@ -1,0 +1,177 @@
+#!/bin/sh
+# DNS over HTTPS for the router's own resolver, through dnscrypt-proxy on
+# 127.0.1.2. dnsmasq is pointed at it only while it answers, so a dead proxy
+# costs privacy but never the internet connection.
+#
+#   xd6-doh sync     start or stop the proxy to match nvram
+#   xd6-doh check    test the proxy, restart it when it is dead (run by cron)
+#
+# nvram: xd6_doh_enable, xd6_doh_server (cloudflare, quad9, google, adguard,
+# mullvad or custom), xd6_doh_stamp (sdns:// stamp for custom), xd6_doh_last.
+# "xd6-extras dnsmasq" switches dnsmasq over while /tmp/xd6/doh.ok exists.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+D=/tmp/xd6
+CONF=$D/dnscrypt-proxy.toml
+PID=/var/run/xd6-doh.pid
+ADDR=127.0.1.2
+FLAG=$D/doh.ok
+
+mkdir -p $D
+
+enabled() {
+	[ "$(nvram get xd6_doh_enable)" = 1 ]
+}
+
+running() {
+	[ -s $PID ] && kill -0 "$(cat $PID)" 2>/dev/null
+}
+
+stop() {
+	running && kill "$(cat $PID)" 2>/dev/null
+	rm -f $PID
+}
+
+# Stamps carry the server address, so no other resolver is needed to find it.
+stamps() {
+	case $(nvram get xd6_doh_server) in
+	quad9)
+		echo sdns://AgMAAAAAAAAABzkuOS45LjkADWRucy5xdWFkOS5uZXQKL2Rucy1xdWVyeQ
+		echo sdns://AgMAAAAAAAAADzE0OS4xMTIuMTEyLjExMgANZG5zLnF1YWQ5Lm5ldAovZG5zLXF1ZXJ5
+		;;
+	google)
+		echo sdns://AgUAAAAAAAAABzguOC44LjgACmRucy5nb29nbGUKL2Rucy1xdWVyeQ
+		echo sdns://AgUAAAAAAAAABzguOC40LjQACmRucy5nb29nbGUKL2Rucy1xdWVyeQ
+		;;
+	adguard)
+		echo sdns://AgMAAAAAAAAADDk0LjE0MC4xNC4xNAATZG5zLmFkZ3VhcmQtZG5zLmNvbQovZG5zLXF1ZXJ5
+		echo sdns://AgMAAAAAAAAADDk0LjE0MC4xNS4xNQATZG5zLmFkZ3VhcmQtZG5zLmNvbQovZG5zLXF1ZXJ5
+		;;
+	mullvad)
+		echo sdns://AgcAAAAAAAAACzE5NC4yNDIuMi4yAA9kbnMubXVsbHZhZC5uZXQKL2Rucy1xdWVyeQ
+		;;
+	custom)
+		nvram get xd6_doh_stamp | tr ' ' '\n' | grep '^sdns://[A-Za-z0-9_-]*$'
+		;;
+	*)
+		echo sdns://AgcAAAAAAAAABzEuMS4xLjEAEmNsb3VkZmxhcmUtZG5zLmNvbQovZG5zLXF1ZXJ5
+		echo sdns://AgcAAAAAAAAABzEuMC4wLjEAEmNsb3VkZmxhcmUtZG5zLmNvbQovZG5zLXF1ZXJ5
+		;;
+	esac
+}
+
+config() {
+	names=
+	i=0
+	for s in $(stamps); do
+		i=$((i + 1))
+		names="$names${names:+, }'xd6-$i'"
+	done
+	[ $i -gt 0 ] || return 1
+	cat <<EOF
+listen_addresses = ['$ADDR:53']
+server_names = [$names]
+max_clients = 250
+ipv4_servers = true
+ipv6_servers = false
+dnscrypt_servers = false
+doh_servers = true
+odoh_servers = false
+timeout = 5000
+keepalive = 30
+cache = false
+ignore_system_dns = true
+bootstrap_resolvers = ['9.9.9.9:53', '1.1.1.1:53']
+netprobe_timeout = 60
+netprobe_address = '9.9.9.9:53'
+log_level = 2
+use_syslog = true
+[static]
+EOF
+	i=0
+	for s in $(stamps); do
+		i=$((i + 1))
+		printf "[static.'xd6-%s']\nstamp = '%s'\n" $i "$s"
+	done
+}
+
+start() {
+	stop
+	/usr/sbin/dnscrypt-proxy -config $CONF >/dev/null 2>&1 &
+	echo $! > $PID
+}
+
+answers() {
+	nslookup example.com $ADDR 2>/dev/null | grep -A3 '^Name:' | grep -q 'Address'
+}
+
+case $1 in
+sync)
+	if ! enabled; then
+		stop
+		rm -f $FLAG $CONF $D/doh.fail
+		nvram set xd6_doh_last=""
+		exit 0
+	fi
+	if [ ! -x /usr/sbin/dnscrypt-proxy ]; then
+		nvram set xd6_doh_last="FAILED: dnscrypt-proxy is not in this image"
+		exit 1
+	fi
+	if ! config > $CONF.new; then
+		rm -f $CONF.new $FLAG
+		stop
+		nvram set xd6_doh_last="FAILED: no valid sdns:// stamp"
+		exit 1
+	fi
+	if running && cmp -s $CONF.new $CONF; then
+		rm -f $CONF.new
+	else
+		mv $CONF.new $CONF
+		rm -f $FLAG
+		start
+	fi
+	# Wait for the first answer, so dnsmasq is switched in the same run.
+	n=0
+	while [ $n -lt 15 ]; do
+		if answers; then
+			touch $FLAG
+			rm -f $D/doh.fail
+			nvram set xd6_doh_last="$(date '+%Y-%m-%d %H:%M') in use"
+			exit 0
+		fi
+		sleep 2
+		n=$((n + 1))
+	done
+	rm -f $FLAG
+	nvram set xd6_doh_last="$(date '+%Y-%m-%d %H:%M') FAILED: no answer yet, using the normal DNS servers"
+	;;
+check)
+	enabled || exit 0
+	if answers; then
+		rm -f $D/doh.fail
+		if [ ! -f $FLAG ]; then
+			touch $FLAG
+			nvram set xd6_doh_last="$(date '+%Y-%m-%d %H:%M') in use"
+		fi
+		exit 0
+	fi
+	# One missed answer is not an outage.
+	if [ ! -f $D/doh.fail ]; then
+		touch $D/doh.fail
+		exit 0
+	fi
+	if [ -f $FLAG ]; then
+		rm -f $FLAG
+		nvram set xd6_doh_last="$(date '+%Y-%m-%d %H:%M') FAILED: no answer, using the normal DNS servers"
+		logger -t xd6-doh "no answer from the DoH proxy, dnsmasq goes back to the normal DNS servers"
+	fi
+	[ -s $CONF ] && start
+	;;
+*)
+	echo "usage: xd6-doh sync|check" >&2
+	exit 1
+	;;
+esac
+exit 0

@@ -994,6 +994,10 @@ obj-$(RTCONFIG_OPENVPN) += libovpn
 obj-y += rc
 obj-y += rom
 obj-y += others
+ifeq ($(BUILD_NAME),RT-AX82_XD6)
+# Tailscale and dnscrypt-proxy: Go programs, built outside the C toolchain.
+obj-y += xd6-go
+endif
 obj-y += libpasswd
 obj-y += httpd json-c libwebapi
 obj-$(RTCONFIG_CALC_NVRAM) += calc_nvram

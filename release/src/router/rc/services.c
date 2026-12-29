@@ -2179,6 +2179,8 @@ void start_dnsmasq(void)
 	fclose(fp);
 
 	use_custom_config("dnsmasq.conf","/etc/dnsmasq.conf");
+	/* Ad blocking and DNS over HTTPS, before the user's own postconf. */
+	eval("/usr/sbin/xd6-extras", "dnsmasq", "/etc/dnsmasq.conf");
 	run_postconf("dnsmasq","/etc/dnsmasq.conf");
 	chmod("/etc/dnsmasq.conf", 0644);
 
@@ -18703,7 +18705,7 @@ start_write_smb_conf();
 	}
 	else if (strncmp(script, "xd6", 3) == 0)
 	{
-		/* xd6apply, xd6test, xd6backup: see /usr/sbin/xd6-extras */
+		/* xd6apply, xd6test, xd6backup, ...: see /usr/sbin/xd6-extras */
 		if(action&RC_SERVICE_START) eval("/usr/sbin/xd6-extras", script + 3);
 	}
 #ifdef RTCONFIG_FPROBE

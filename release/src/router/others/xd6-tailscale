@@ -1,0 +1,149 @@
+#!/bin/sh
+# Tailscale on the router: reach the LAN from anywhere without opening a port.
+#
+#   xd6-tailscale sync            start or stop to match nvram
+#   xd6-tailscale status          store the state in nvram for the web page
+#   xd6-tailscale logout          forget this router's login
+#   xd6-tailscale firewall WANIF  add the iptables rules (run by rc)
+#
+# nvram: xd6_ts_enable, xd6_ts_routes (offer the LAN to the tailnet),
+# xd6_ts_exit (offer the router as exit node), xd6_ts_key (optional auth key),
+# xd6_ts_last, xd6_ts_url (login link while the router is not logged in).
+# The plain "tailscale" command works from SSH as on any other machine.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+D=/tmp/xd6
+STATE=/jffs/xd6/tailscale
+PID=/var/run/xd6-tailscaled.pid
+UPLOG=$D/ts-up.log
+IF=tailscale0
+PORT=41641
+
+mkdir -p $D
+
+enabled() {
+	[ "$(nvram get xd6_ts_enable)" = 1 ]
+}
+
+running() {
+	[ -s $PID ] && kill -0 "$(cat $PID)" 2>/dev/null
+}
+
+stop() {
+	running && kill "$(cat $PID)" 2>/dev/null
+	rm -f $PID $UPLOG $D/ts.sig $D/ts.key
+}
+
+start() {
+	modprobe tun 2>/dev/null
+	mkdir -p /dev/net $STATE $D/tailscale /var/run/tailscale
+	[ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200
+	# Only the login state goes to flash. Caches stay in RAM.
+	/usr/sbin/tailscaled --state=$STATE/tailscaled.state --statedir=$D/tailscale \
+		--port=$PORT --tun=$IF --no-logs-no-support >/dev/null 2>&1 &
+	echo $! > $PID
+	n=0
+	while [ $n -lt 10 ] && [ ! -S /var/run/tailscale/tailscaled.sock ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+}
+
+# Settings that "tailscale up" has to be run again for.
+wanted() {
+	echo "$(nvram get xd6_ts_routes) $(nvram get xd6_ts_exit) $(nvram get xd6_ts_key | md5sum | cut -c1-8)"
+}
+
+up() {
+	set -- --reset --accept-dns=false --netfilter-mode=off --timeout=120s
+	if [ "$(nvram get xd6_ts_routes)" = 1 ]; then
+		lan=$(ip -4 route show dev "$(nvram get lan_ifname)" scope link | awk '{print $1; exit}')
+		[ -n "$lan" ] && set -- "$@" --advertise-routes="$lan"
+	fi
+	[ "$(nvram get xd6_ts_exit)" = 1 ] && set -- "$@" --advertise-exit-node
+	key=$(nvram get xd6_ts_key)
+	if [ -n "$key" ]; then
+		(umask 077; echo "$key" > $D/ts.key)
+		set -- "$@" --auth-key=file:$D/ts.key
+	fi
+	wanted > $D/ts.sig
+	tailscale up "$@" > $UPLOG 2>&1 &
+}
+
+state() {
+	tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' 2>/dev/null
+}
+
+case $1 in
+sync)
+	if ! enabled; then
+		stop
+		nvram set xd6_ts_last=""
+		nvram set xd6_ts_url=""
+		exit 0
+	fi
+	if [ ! -x /usr/sbin/tailscaled ]; then
+		nvram set xd6_ts_last="FAILED: tailscale is not in this image"
+		exit 1
+	fi
+	running || { rm -f $D/ts.sig; start; }
+	[ "$(wanted)" = "$(cat $D/ts.sig 2>/dev/null)" ] || up
+	sleep 6
+	"$0" status
+	;;
+status)
+	if ! running; then
+		enabled && nvram set xd6_ts_last="not running"
+		exit 0
+	fi
+	s=$(state)
+	ip=$(tailscale ip -4 2>/dev/null | head -n 1)
+	# An address means the router is in the tailnet, whatever the JSON says.
+	[ -z "$s" ] && [ -n "$ip" ] && s=Running
+	case $s in
+	Running)
+		nvram set xd6_ts_last="connected, $ip"
+		nvram set xd6_ts_url=""
+		;;
+	NeedsLogin | NoState | "")
+		url=$(grep -o 'https://[a-zA-Z0-9./_-]*' $UPLOG 2>/dev/null | head -n 1)
+		nvram set xd6_ts_url="$url"
+		if [ -n "$url" ]; then
+			nvram set xd6_ts_last="waiting for login"
+		else
+			nvram set xd6_ts_last="not logged in"
+			# No link yet: the next sync asks for one again.
+			rm -f $D/ts.sig
+		fi
+		;;
+	*)
+		nvram set xd6_ts_last="$s"
+		;;
+	esac
+	;;
+logout)
+	running && tailscale logout >/dev/null 2>&1
+	rm -f $D/ts.sig $UPLOG
+	nvram set xd6_ts_url=""
+	nvram set xd6_ts_last="not logged in"
+	;;
+firewall)
+	enabled || exit 0
+	# tailscaled runs with --netfilter-mode=off: the stock firewall flushes
+	# every chain on each restart, so the rules live here instead.
+	iptables -I INPUT -i $IF -j ACCEPT
+	iptables -I INPUT -p udp --dport $PORT -j ACCEPT
+	iptables -I FORWARD -i $IF -j ACCEPT
+	iptables -I FORWARD -o $IF -j ACCEPT
+	iptables -t nat -I POSTROUTING -o $IF -j MASQUERADE
+	iptables -t mangle -I FORWARD -o $IF -p tcp --tcp-flags SYN,RST SYN \
+		-j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
+	;;
+*)
+	echo "usage: xd6-tailscale sync|status|logout|firewall WANIF" >&2
+	exit 1
+	;;
+esac
+exit 0

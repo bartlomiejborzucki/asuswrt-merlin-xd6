@@ -7779,6 +7779,8 @@ int start_firewall(int wanunit, int lanunit)
 leave:
 	file_unlock(lock);
 
+	/* IP blocklist and Tailscale rules, before the user's own script. */
+	eval("/usr/sbin/xd6-extras", "firewall", wan_if);
 	run_custom_script("firewall-start", 0, wan_if, NULL);
 
 	return 0;

@@ -1,0 +1,130 @@
+#!/bin/sh
+# Ad and tracker blocking in dnsmasq: blocked names get NXDOMAIN.
+#
+#   xd6-adblock sync     build or remove the list to match nvram
+#   xd6-adblock update   download the list again
+#
+# nvram: xd6_adb_enable, xd6_adb_list (light, normal, pro or custom),
+# xd6_adb_url (for custom), xd6_adb_allow (names that are never blocked),
+# xd6_adb_last.
+# "xd6-extras dnsmasq" adds the list to dnsmasq.conf when it exists.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+D=/tmp/xd6
+CONF=$D/adblock.conf
+CACHE=/jffs/xd6/adblock.gz
+HAGEZI=https://raw.githubusercontent.com/hagezi/dns-blocklists/main/dnsmasq
+
+mkdir -p $D /jffs/xd6
+
+enabled() {
+	[ "$(nvram get xd6_adb_enable)" = 1 ]
+}
+
+# The settings the installed list was built from.
+settings() {
+	echo "$(nvram get xd6_adb_list) $(nvram get xd6_adb_url) $(nvram get xd6_adb_allow)"
+}
+
+# stdin: a list in dnsmasq, hosts, adblock or plain format.
+# stdout: one name per line, without the names in xd6_adb_allow.
+names() {
+	echo " $(nvram get xd6_adb_allow) " | tr 'A-Z' 'a-z' > $D/adblock.allow
+	tr -d '\r' | tr 'A-Z' 'a-z' | awk -v allowfile=$D/adblock.allow '
+	BEGIN {
+		getline allow < allowfile
+	}
+	/^[ \t]*(#|!|$)/ { next }
+	{
+		d = ""
+		if ($0 ~ /^(local|address|server)=\//) {
+			split($0, p, "/"); d = p[2]
+		} else if ($0 ~ /^\|\|/) {
+			d = substr($0, 3); sub(/\^.*$/, "", d)
+		} else if (NF >= 2 && $1 ~ /^(0\.0\.0\.0|127\.0\.0\.1|::1?)$/) {
+			d = $2
+		} else if (NF == 1) {
+			d = $1
+		}
+		if (d !~ /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/) next
+		if (d == "localhost.localdomain") next
+		if (index(allow, " " d " ")) next
+		print d
+	}' | sort -u
+	rm -f $D/adblock.allow
+}
+
+# $1: file with names
+install_list() {
+	sed 's|.*|local=/&/|' "$1" > $CONF.new
+	# An allowed name under a blocked domain: send it to the normal servers.
+	for a in $(nvram get xd6_adb_allow | tr 'A-Z' 'a-z'); do
+		echo "$a" | grep -qE '^[a-z0-9_-]+(\.[a-z0-9_-]+)+$' && echo "server=/$a/#" >> $CONF.new
+	done
+	# Refuse a list dnsmasq cannot read: a bad one would stop DNS for everyone.
+	if ! dnsmasq --test --conf-file=$CONF.new >/dev/null 2>&1; then
+		rm -f $CONF.new
+		return 1
+	fi
+	mv $CONF.new $CONF
+}
+
+case $1 in
+sync)
+	if enabled; then
+		if [ ! -s $CONF ] && [ -s $CACHE ] && [ ! -f $D/adblock.sig ]; then
+			# After a boot: the copy on flash is good until the nightly update.
+			gunzip -c $CACHE > $D/adblock.names && install_list $D/adblock.names &&
+				settings > $D/adblock.sig
+			rm -f $D/adblock.names
+		elif [ ! -s $CONF ] || [ "$(settings)" != "$(cat $D/adblock.sig 2>/dev/null)" ]; then
+			"$0" update quiet
+		fi
+	else
+		rm -f $CONF $CACHE $D/adblock.sig
+	fi
+	;;
+update)
+	enabled || exit 0
+	exec 9> $D/adblock.lock
+	flock -n 9 || exit 0
+	case $(nvram get xd6_adb_list) in
+	normal) url=$HAGEZI/multi.txt ;;
+	pro) url=$HAGEZI/pro.txt ;;
+	custom) url=$(nvram get xd6_adb_url) ;;
+	*) url=$HAGEZI/light.txt ;;
+	esac
+	if ! curl -fsSL --connect-timeout 15 --max-time 180 "$url" -o $D/adblock.raw; then
+		nvram set xd6_adb_last="$(date '+%Y-%m-%d %H:%M') FAILED: cannot download the list"
+		rm -f $D/adblock.raw
+		exit 1
+	fi
+	names < $D/adblock.raw > $D/adblock.names
+	rm -f $D/adblock.raw
+	n=$(wc -l < $D/adblock.names)
+	if [ "$n" -lt 100 ] || ! install_list $D/adblock.names; then
+		nvram set xd6_adb_last="$(date '+%Y-%m-%d %H:%M') FAILED: bad list ($n names)"
+		rm -f $D/adblock.names
+		exit 1
+	fi
+	gzip -c $D/adblock.names > $D/adblock.gz
+	cmp -s $D/adblock.gz $CACHE || cp $D/adblock.gz $CACHE
+	rm -f $D/adblock.names $D/adblock.gz
+	settings > $D/adblock.sig
+	nvram set xd6_adb_last="$(date '+%Y-%m-%d %H:%M') $n names blocked"
+	# "quiet" is the call from sync: xd6-extras restarts dnsmasq itself, once
+	# it sees that the record of what dnsmasq loaded is gone.
+	if [ "$2" = quiet ]; then
+		rm -f $D/dns.sig
+	else
+		service restart_dnsmasq >/dev/null 2>&1
+	fi
+	;;
+*)
+	echo "usage: xd6-adblock sync|update" >&2
+	exit 1
+	;;
+esac
+exit 0

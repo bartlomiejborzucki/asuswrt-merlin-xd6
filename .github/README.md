@@ -51,6 +51,17 @@ Things other Merlin routers get from Entware are built into the image here. All 
 - **Notifications** through Telegram, [ntfy](https://ntfy.sh/) or a JSON webhook (for example a Home Assistant webhook trigger). Events: router started, new device on the network, internet outage, firmware update available, high CPU temperature, WireGuard client connected. Messages that cannot be sent are queued and delivered when the internet is back.
 - **Scheduled backup** of the settings file and `/jffs` to `smb://`, `nfs://`, `ftp(s)://` or `http(s)://` (WebDAV). The archive can be encrypted with a password. It contains Wi-Fi and VPN keys, so keep the target private.
 
+**Administration > XD6 Network**
+
+- **Tailscale**: reach the LAN from anywhere without opening a port. The router can offer its LAN to the tailnet as a subnet router and act as an exit node. Log in with the link the page shows, or with an auth key. The `tailscale` command works over SSH as usual.
+- **Ad and tracker blocking** in dnsmasq, with the [HaGeZi](https://github.com/hagezi/dns-blocklists) lists or a list of your own. Blocked names get no answer. It works for devices that use the router as their DNS server.
+- **DNS over HTTPS** for the router's resolver, through dnscrypt-proxy, with Cloudflare, Quad9, Google, AdGuard, Mullvad or your own `sdns://` stamp. If the proxy stops answering, the router goes back to the provider's DNS servers until it recovers.
+- **IP blocklist**: IPv4 traffic from and to addresses on the [FireHOL](https://iplists.firehol.org/) lists is dropped on the WAN side.
+- **DHCP reservations** can be saved as CSV and loaded back.
+- **Firmware update**: checks this repository's releases, verifies the image against the published SHA256 sum and flashes it.
+
+The lists are refreshed every night. They and the Tailscale login are kept in `/jffs/xd6`.
+
 **Administration > Tweaks**
 
 - **mDNS reflector**: repeats Bonjour/mDNS between the LAN and guest networks, so phones still find Chromecast, AirPlay and IoT devices kept on a separate subnet. A custom guest bridge also has to let UDP 5353 reach the router.
@@ -83,6 +94,8 @@ cd release/src-rt-5.02axhnd.675x
 source /home/docker/envs/bcm-hnd.sh
 make rt-ax82_xd6
 ```
+
+The build downloads the Go toolchain and the Tailscale and dnscrypt-proxy sources, pinned by SHA256 in [`xd6-go/Makefile`](../release/src/router/xd6-go/Makefile), so it needs internet access.
 
 The closed-source components come from ASUS GPL release 3.0.0.4.388.25573, the newest one available for the XD6. The models built by gnuton use 388.25817, so any fixes ASUS made only in the newer closed components are missing here. The settings change log is not available for the same reason.
 

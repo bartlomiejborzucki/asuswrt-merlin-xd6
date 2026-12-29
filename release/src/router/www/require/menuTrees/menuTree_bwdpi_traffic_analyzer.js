@@ -320,6 +320,7 @@ define(function(){
 					{url: "Advanced_Privacy.asp", tabName: "<#menu_privacy#>"},
 					{url: "Tools_OtherSettings.asp", tabName: "Tweaks"},
 					{url: "Tools_XD6.asp", tabName: "XD6 Extras"},
+					{url: "Tools_XD6Net.asp", tabName: "XD6 Network"},
 					{url: "NULL", tabName: "__INHERIT__"}
 				]
 			},
