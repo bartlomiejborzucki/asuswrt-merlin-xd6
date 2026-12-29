@@ -2576,7 +2576,7 @@ ej_dump(int eid, webs_t wp, int argc, char_t **argv)
 				, nvram_safe_get("dsllog_fwver")
 				, nvram_safe_get("fb_comment")
 				);
-			ret += websWrite(wp, buf);
+			ret += websWrite(wp, "%s", buf);
 		}
 	}
 #else /* RTCONFIG_DSL */
@@ -2618,7 +2618,7 @@ ej_dump(int eid, webs_t wp, int argc, char_t **argv)
 				, nvram_safe_get("firmver"), nvram_safe_get("buildno"), nvram_safe_get("extendno")
 				, nvram_safe_get("fb_comment")
 				);
-			ret += websWrite(wp, buf);
+			ret += websWrite(wp, "%s", buf);
 		}
 	}
 #endif /* RTCONFIG_DSL */
@@ -7432,6 +7432,8 @@ ej_dhcpLeaseMacList(int eid, webs_t wp, int argc, char_t **argv)
 		name_len = strlen(name) * sizeof(char)*3 + sizeof(char);
 
 		if (name_len > sizeof(tmp)) {
+			if (buf != tmp)
+				free(buf);
 			buf = (char *)malloc(name_len);
 			if (buf == NULL) {
 				csprintf("No memory.\n");
@@ -12246,8 +12248,9 @@ ftpServerTree_cgi(webs_t wp, char_t *urlPrefix, char_t *webDir, int arg,
 		return 0;
 	}
 	else
-		websWrite(wp,buf);
+		websWrite(wp,"%s",buf);
 
+	free(buf);
 	return 0;
 }
 
@@ -20919,6 +20922,7 @@ do_wrs_wbl_cgi(char *url, FILE *stream)
 					snprintf(tmp, end-head, "%s", head);
 					json_object_array_add(data, json_object_new_string(tmp));
 				}
+				fclose(fp);
 			}
 		}
 		else {
@@ -37334,7 +37338,6 @@ static int ej_get_wgsc_status(int eid, webs_t wp, int argc, char **argv)
 	snprintf(path, sizeof(path), "/etc/wg/%s.log", ifname);
 	snprintf(buf, sizeof(buf), "wg show %s > %s 2>&1", ifname, path);
 	system(buf);
-	sync();
 	fp = fopen(path, "r");
 	if (fp) {
 wgsc_status_loop:
@@ -38996,10 +38999,12 @@ void parsing_payload(char *url, FILE *stream, int cl, char *method, struct json_
 		nel++;
 
 	for (q = query; q < (query + len);) {
+		/* Find the next assignment before unescape() shrinks this one */
+		char *next = q + strlen(q) + 1;
 
 		unescape(name = value = q, len+1);
 		/* Skip to next assignment */
-		for (q += strlen(q); q < (query + len) && !*q; q++);
+		q = next;
 
 		/* Assign variable */
 		name = strsep(&value, "=");
