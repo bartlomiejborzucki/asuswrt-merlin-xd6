@@ -31,11 +31,14 @@ In an AiMesh system only the main router needs this firmware. Nodes can stay on 
 
 ## What has been tested
 
-On an XD6 A1 with a 3004.388.11 build, used as a main router:
+On an XD6 A1 with 3004.388.13_2, used as a main router and upgraded in place from a 3004.388.11 build:
 
 - 2.4 and 5 GHz Wi-Fi, guest networks, WAN, LAN and DHCP
-- Port forwarding, WireGuard server configuration, YazFi
+- Port forwarding, WireGuard server configuration
 - AiMesh with a second XD6 on stock firmware, over Ethernet backhaul
+- From the extras: the Tweaks switches, `tcpdump`, loading the CIFS and NFS modules
+
+The notification scripts were run on the router against a local webhook listener before they were built into the image. Not tested on hardware yet: Telegram and ntfy delivery, backup to a real NAS share, SNMP polling, and the mDNS reflector between two subnets.
 
 The XD6 has no USB port. Add-ons that need USB storage, such as Entware, Diversion and Skynet, will not work.
 
@@ -56,7 +59,7 @@ Things other Merlin routers get from Entware are built into the image here. All 
 **Command line**
 
 - `tcpdump` is included.
-- NFS client support is included (`mount -t nfs -o nolock host:/export /tmp/mnt`).
+- The CIFS (SMB) and NFS client modules are included. Load one with `modprobe cifs` or `modprobe nfsv3` before `mount`.
 - `xd6-temp cpu|wl0|wl1` prints a temperature in °C. With SNMP enabled, the same values are at `NET-SNMP-EXTEND-MIB::nsExtendOutput1Line`:
 
 | Sensor | OID |

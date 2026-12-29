@@ -76,7 +76,12 @@ jobs:
           sha256sum ./*.w | sed 's# \./# #' > SHA256SUMS
           cat SHA256SUMS
           cd "$SRC"
-          CIRCLE_TAG="$GITHUB_REF_NAME" python3 tools/get-last-notes.py > "$OUT/CHANGELOG"
+          # Fork notes first, then gnuton's notes for the merged upstream release.
+          {
+            cat .github/xd6-release-notes.md
+            echo
+            CIRCLE_TAG="$GITHUB_REF_NAME" python3 tools/get-last-notes.py
+          } > "$OUT/CHANGELOG"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RT-AX82_XD6
