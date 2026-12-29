@@ -84,6 +84,7 @@ sync)
 		fi
 	else
 		rm -f $CONF $CACHE $D/adblock.sig
+		nvram set xd6_adb_last=""
 	fi
 	;;
 update)

@@ -41,8 +41,9 @@ start() {
 	mkdir -p /dev/net $STATE $D/tailscale /var/run/tailscale
 	[ -c /dev/net/tun ] || mknod /dev/net/tun c 10 200
 	# Only the login state goes to flash. Caches stay in RAM.
+	# 9 is the lock of xd6-extras: the daemon must not keep it open.
 	/usr/sbin/tailscaled --state=$STATE/tailscaled.state --statedir=$D/tailscale \
-		--port=$PORT --tun=$IF --no-logs-no-support >/dev/null 2>&1 &
+		--port=$PORT --tun=$IF --no-logs-no-support >/dev/null 2>&1 9>&- &
 	echo $! > $PID
 	n=0
 	while [ $n -lt 10 ] && [ ! -S /var/run/tailscale/tailscaled.sock ]; do
@@ -69,7 +70,7 @@ up() {
 		set -- "$@" --auth-key=file:$D/ts.key
 	fi
 	wanted > $D/ts.sig
-	tailscale up "$@" > $UPLOG 2>&1 &
+	tailscale up "$@" > $UPLOG 2>&1 9>&- &
 }
 
 state() {

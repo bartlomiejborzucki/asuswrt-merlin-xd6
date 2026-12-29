@@ -99,7 +99,9 @@ EOF
 
 start() {
 	stop
-	/usr/sbin/dnscrypt-proxy -config $CONF >/dev/null 2>&1 &
+	# 9 is the lock of xd6-extras. A daemon that kept it open would hold the
+	# lock for as long as it runs and block every later apply and health run.
+	/usr/sbin/dnscrypt-proxy -config $CONF >/dev/null 2>&1 9>&- &
 	echo $! > $PID
 }
 

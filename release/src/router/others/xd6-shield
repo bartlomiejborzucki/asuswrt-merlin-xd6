@@ -79,6 +79,7 @@ sync)
 		fi
 	else
 		rm -f $CACHE $D/shield.sig
+		nvram set xd6_shd_last=""
 	fi
 	;;
 update)
@@ -113,10 +114,10 @@ update)
 	;;
 firewall)
 	wan=$2
+	enabled && [ -n "$wan" ] || exit 0
 	for c in XD6SHIELD_IN XD6SHIELD_OUT; do
 		iptables -N $c 2>/dev/null || iptables -F $c
 	done
-	enabled && [ -n "$wan" ] || exit 0
 	sets
 	iptables -A XD6SHIELD_IN -m set --match-set $OK src -j RETURN
 	iptables -A XD6SHIELD_IN -m set --match-set $SET src -j DROP
