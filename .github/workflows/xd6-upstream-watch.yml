@@ -1,0 +1,87 @@
+name: XD6 upstream watch
+# Fork-only workflow: once a day, look for a stable 3004 release from Merlin
+# or gnuton that is not in this fork yet and open an issue for it. GitHub
+# mails the issue to everyone who watches the repository.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    name: Look for new upstream releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.repository.default_branch || 'master' }}
+      MERLIN: RMerl/asuswrt-merlin.ng
+      GNUTON: Asuswrt-Merlin/asuswrt-merlin.ng-3004.gnuton
+    steps:
+      - name: Compare upstream tags with the fork
+        run: |
+          set -euo pipefail
+
+          # $1 repository, $2 pattern a tag has to match
+          newest() {
+            gh api --paginate "repos/$1/git/matching-refs/tags/3004." -q '.[].ref' |
+              sed 's|^refs/tags/||' | grep -Ev 'alpha|beta' | grep -E "$2" |
+              sort -V | tail -n 1
+          }
+
+          # $1 repository, $2 tag, $3 how to bring it in
+          report() {
+            title="Upstream release: $1 $2"
+            if gh issue list -R "$REPO" --state all --search "in:title \"$title\"" \
+                --json title -q '.[].title' | grep -Fxq "$title"; then
+              echo "$title: already reported"
+              return 0
+            fi
+            printf '%s\n' \
+              "A stable 3004 release that is not in this fork yet:" \
+              "" \
+              "https://github.com/$1/releases/tag/$2" \
+              "" \
+              "$3" \
+              "" \
+              "After the merge, compare symbols and headers with the XD6 prebuilts," \
+              "build, test on a router, rewrite \`.github/xd6-release-notes.md\`" \
+              "and tag the release." > body.md
+            gh issue create -R "$REPO" --title "$title" --body-file body.md
+          }
+
+          # Merlin's repository is not in this fork's network, so its tags
+          # are compared by version number with release/src-rt/version.conf.
+          conf=$(gh api "repos/$REPO/contents/release/src-rt/version.conf?ref=$BRANCH" \
+            -H 'Accept: application/vnd.github.raw')
+          serial=$(printf '%s\n' "$conf" | sed -n 's/^SERIALNO=//p' | head -n 1)
+          extend=$(printf '%s\n' "$conf" | sed -n 's/^EXTENDNO=\([0-9]*\).*/\1/p' | head -n 1)
+          have="3004.$serial"
+          [ -z "$extend" ] || [ "$extend" = 0 ] || have="${have}_$extend"
+          echo "fork: $have"
+
+          tag=$(newest "$MERLIN" '^3004\.[0-9]+\.[0-9]+(_[0-9]+)?$')
+          echo "Merlin: $tag"
+          if [ -n "$tag" ] && [ "$tag" != "$have" ] &&
+              [ "$(printf '%s\n%s\n' "$have" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
+            report "$MERLIN" "$tag" \
+              "gnuton usually follows within days: merging his tag brings this one in as well. To merge it directly: \`git fetch https://github.com/$MERLIN.git tag $tag && git merge $tag\`"
+          fi
+
+          # gnuton's repository is the parent of this fork: ask GitHub whether
+          # his newest tag has commits the fork does not have.
+          tag=$(newest "$GNUTON" '^3004\.[0-9]+\.[0-9]+(_[0-9]+)?-gnuton[0-9]+$')
+          echo "gnuton: $tag"
+          if [ -n "$tag" ]; then
+            ahead=$(gh api "repos/$REPO/compare/$BRANCH...${GNUTON%%/*}:$tag" -q .ahead_by)
+            echo "gnuton: $ahead commits not in the fork"
+            if [ "$ahead" -gt 0 ]; then
+              report "$GNUTON" "$tag" \
+                "To merge it: \`git fetch upstream --tags && git merge $tag\`"
+            fi
+          fi
