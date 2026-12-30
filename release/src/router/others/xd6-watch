@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs every minute from cron (see xd6-extras) and sends a notification when
 # something changes. Events are picked with nvram xd6_ntf_events, a space
-# separated list of: boot newdev wan fw temp wg
+# separated list of: boot newdev wan fw temp wg ts
 #
 # Volatile state lives in /tmp/xd6. Only the list of known MAC addresses and
 # the last announced firmware version are kept on /jffs, and they are written
@@ -145,6 +145,60 @@ if on wg; then
 		xd6-notify "WireGuard: ${name:-client} connected" "From ${ep%:*} on $ifc."
 	done
 	: > $DIR/wg.init
+fi
+
+# --- Tailscale: new device in the tailnet, device connected ------------------
+# The status comes from tailscaled's socket. Starting the tailscale client
+# every minute would cost a Go runtime each time.
+TSSOCK=/var/run/tailscale/tailscaled.sock
+if on ts && [ "$(nvram get xd6_ts_enable)" = 1 ] && [ -S $TSSOCK ]; then
+	curl -s -m 5 --unix-socket $TSSOCK \
+		http://local-tailscaled.sock/localapi/v0/status 2>/dev/null |
+		jq -r 'select(.BackendState == "Running") | "ok", (.Peer // {} | .[] |
+			[.ID // "", (.TailscaleIPs // [])[0] // "", .OS // "",
+			.LastHandshake // "", .CurAddr // "", .Relay // "",
+			(.HostName // "" | gsub("[\r\n|]"; " "))] | join("|"))' \
+		> $DIR/tsw.now 2>/dev/null
+	# Without "Running" the peer list is not the tailnet, so leave it alone.
+	if [ "$(head -n 1 $DIR/tsw.now)" = ok ]; then
+		sed 1d $DIR/tsw.now > $DIR/tsw.peers
+		# After a pause the handshakes on record are old news: only note them.
+		fresh=0
+		[ $((NOW - $(cat $DIR/tsw.pass 2>/dev/null || echo 0))) -lt 180 ] && fresh=1
+		echo "$NOW" > $DIR/tsw.pass
+		learn=0
+		if [ ! -e $KEEP/known_ts ]; then
+			# First run: learn the tailnet without announcing it.
+			learn=1
+			mkdir -p $KEEP
+			cut -d'|' -f1 $DIR/tsw.peers > $KEEP/known_ts
+		fi
+		while IFS='|' read -r id ip os hs cur relay name; do
+			[ -n "$id" ] || continue
+			[ -n "$name" ] || name=$ip
+			if [ $learn = 0 ] && ! grep -qxF "$id" $KEEP/known_ts; then
+				echo "$id" >> $KEEP/known_ts
+				xd6-notify "Tailscale: new device $name" \
+					"$ip${os:+, $os}. It joined your tailnet." < /dev/null
+			fi
+			# No handshake: the tunnel to this device is idle.
+			case $hs in '' | 0001-*) continue ;; esac
+			f=$DIR/tsw.$(echo "$id" | md5sum | cut -c1-16)
+			last=0
+			lasths=""
+			[ -e "$f" ] && read -r last lasths < "$f"
+			[ "$hs" = "$lasths" ] && continue
+			echo "$NOW $hs" > "$f"
+			[ $fresh = 1 ] || continue
+			[ $((NOW - last)) -gt 900 ] || continue  # follows 15 quiet minutes
+			if [ -n "$cur" ]; then
+				how="directly from ${cur%:*}"
+			else
+				how="through relay ${relay:-?}"
+			fi
+			xd6-notify "Tailscale: $name connected" "$ip, $how." < /dev/null
+		done < $DIR/tsw.peers
+	fi
 fi
 
 xd6-notify --flush

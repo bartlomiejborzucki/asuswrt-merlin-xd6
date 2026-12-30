@@ -45,7 +45,7 @@ The notification scripts were run on the router against a local webhook listener
 
 Not tested on hardware yet:
 
-- The Tailscale exit node
+- The Tailscale exit node, and the notification for a device connecting over Tailscale
 - Loading DHCP reservations from CSV, and flashing from the update button
 - Telegram and ntfy delivery, backup to a real NAS share, SNMP polling, and the mDNS reflector between two subnets
 
@@ -57,7 +57,7 @@ Things other Merlin routers get from Entware are built into the image here. All 
 
 **Administration > XD6 Extras**
 
-- **Notifications** through Telegram, [ntfy](https://ntfy.sh/) or a JSON webhook (for example a Home Assistant webhook trigger). Events: router started, new device on the network, internet outage, firmware update available, high CPU temperature, WireGuard client connected. Messages that cannot be sent are queued and delivered when the internet is back.
+- **Notifications** through Telegram, [ntfy](https://ntfy.sh/) or a JSON webhook (for example a Home Assistant webhook trigger). Events: router started, new device on the network, internet outage, firmware update available, high CPU temperature, WireGuard client connected, Tailscale device added to the tailnet or connected to the router. Messages that cannot be sent are queued and delivered when the internet is back.
 - **Scheduled backup** of the settings file and `/jffs` to `smb://`, `nfs://`, `ftp(s)://` or `http(s)://` (WebDAV). The archive can be encrypted with a password. It contains Wi-Fi and VPN keys, so keep the target private.
 
 **Administration > XD6 Network**

@@ -20,7 +20,7 @@
 <script>
 /* Settings for /usr/sbin/xd6-extras: notifications and scheduled backup. */
 
-var xd6_events = ["boot", "newdev", "wan", "fw", "temp", "wg"];
+var xd6_events = ["boot", "newdev", "wan", "fw", "temp", "wg", "ts"];
 
 function initial() {
 	show_menu();
@@ -130,7 +130,8 @@ function applyRule(extra) {
 							<input type="checkbox" id="ev_wan"><label for="ev_wan">Internet outage (reported when it is back)</label><br>
 							<input type="checkbox" id="ev_fw"><label for="ev_fw">Firmware update available</label><br>
 							<input type="checkbox" id="ev_temp"><label for="ev_temp">High CPU temperature</label><br>
-							<input type="checkbox" id="ev_wg"><label for="ev_wg">WireGuard server: client connected</label>
+							<input type="checkbox" id="ev_wg"><label for="ev_wg">WireGuard server: client connected</label><br>
+							<input type="checkbox" id="ev_ts"><label for="ev_ts">Tailscale: new device in the tailnet, device connected</label>
 						</td>
 					</tr>
 					<tr>
