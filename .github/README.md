@@ -61,7 +61,7 @@ Things other Merlin routers get from Entware are built into the image here. All 
 
 **Administration > XD6 Network**
 
-This page is not in release 3004.388.13_2-gnuton0_xd6. It comes with the next one.
+This page is not in release 3004.388.13_2-gnuton0_xd6. It is in the [3004.388.13_3-beta1_xd6](https://github.com/bartlomiejborzucki/asuswrt-merlin-xd6/releases/tag/3004.388.13_3-beta1_xd6) pre-release, which the router's update check does not offer: download and upload it by hand.
 
 - **Tailscale**: reach the LAN from anywhere without opening a port. The router can offer its LAN to the tailnet as a subnet router and act as an exit node. Log in with the link the page shows, or with an auth key. The `tailscale` command works over SSH as usual.
 - **Ad and tracker blocking** in dnsmasq, with the [HaGeZi](https://github.com/hagezi/dns-blocklists) lists or a list of your own. Blocked names get no answer. It works for devices that use the router as their DNS server.
