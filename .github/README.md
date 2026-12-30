@@ -31,14 +31,22 @@ In an AiMesh system only the main router needs this firmware. Nodes can stay on 
 
 ## What has been tested
 
-On an XD6 A1 with 3004.388.13_2, used as a main router and upgraded in place from a 3004.388.11 build:
+On an XD6 A1 used as a main router, upgraded in place from 3004.388.11 to 3004.388.13_2 and then to a build of the current `master`:
 
 - 2.4 and 5 GHz Wi-Fi, guest networks, WAN, LAN and DHCP
 - Port forwarding, WireGuard server configuration
 - AiMesh with a second XD6 on stock firmware, over Ethernet backhaul
 - From the extras: the Tweaks switches, `tcpdump`, loading the CIFS and NFS modules
+- From XD6 Network: ad blocking and DNS over HTTPS turned on and off, recovery after the DoH proxy was killed, the update check, and the download and checksum of a release image
 
-The notification scripts were run on the router against a local webhook listener before they were built into the image. Not tested on hardware yet: Telegram and ntfy delivery, backup to a real NAS share, SNMP polling, and the mDNS reflector between two subnets.
+The notification scripts were run on the router against a local webhook listener before they were built into the image.
+
+Not tested on hardware yet:
+
+- Tailscale past the login link: joining a tailnet and traffic through it
+- The firewall rules of the IP blocklist
+- Loading DHCP reservations from CSV, and flashing from the update button
+- Telegram and ntfy delivery, backup to a real NAS share, SNMP polling, and the mDNS reflector between two subnets
 
 The XD6 has no USB port. Add-ons that need USB storage, such as Entware, Diversion and Skynet, will not work.
 
@@ -52,6 +60,8 @@ Things other Merlin routers get from Entware are built into the image here. All 
 - **Scheduled backup** of the settings file and `/jffs` to `smb://`, `nfs://`, `ftp(s)://` or `http(s)://` (WebDAV). The archive can be encrypted with a password. It contains Wi-Fi and VPN keys, so keep the target private.
 
 **Administration > XD6 Network**
+
+This page is not in release 3004.388.13_2-gnuton0_xd6. It comes with the next one.
 
 - **Tailscale**: reach the LAN from anywhere without opening a port. The router can offer its LAN to the tailnet as a subnet router and act as an exit node. Log in with the link the page shows, or with an auth key. The `tailscale` command works over SSH as usual.
 - **Ad and tracker blocking** in dnsmasq, with the [HaGeZi](https://github.com/hagezi/dns-blocklists) lists or a list of your own. Blocked names get no answer. It works for devices that use the router as their DNS server.
@@ -96,6 +106,10 @@ make rt-ax82_xd6
 ```
 
 The build downloads the Go toolchain and the Tailscale and dnscrypt-proxy sources, pinned by SHA256 in [`xd6-go/Makefile`](../release/src/router/xd6-go/Makefile), so it needs internet access.
+
+`master` follows gnuton's 3004 releases. It also carries Asuswrt-Merlin's `3004.388.13_4` branch, which is not released yet: the kernel fix for CVE-2026-157642, Dropbear 2026.95, and fixes in httpd. Builds from it are numbered 388.13_3 until that release is out.
+
+A [scheduled workflow](workflows/xd6-upstream-watch.yml) opens an issue here when Asuswrt-Merlin or gnuton publish a new 3004 release.
 
 The closed-source components come from ASUS GPL release 3.0.0.4.388.25573, the newest one available for the XD6. The models built by gnuton use 388.25817, so any fixes ASUS made only in the newer closed components are missing here. The settings change log is not available for the same reason.
 

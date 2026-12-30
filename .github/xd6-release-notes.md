@@ -2,12 +2,12 @@
 
 Not for the XD6S or the XD6 V2.
 
-  - NEW: Administration > XD6 Extras: notifications through Telegram, ntfy or a webhook, and a scheduled backup of the settings and /jffs to a NAS
-  - NEW: Administration > Tweaks: mDNS reflector, and switches that stop the ASUS cloud link (awsiot) and ASUS device discovery (infosvr)
-  - NEW: tcpdump, CIFS and NFS client modules, CPU and radio temperatures over SNMP
-  - UPDATED: Base is 3004.388.13_2-gnuton1 with OpenSSL 3.5
+  - NEW: Administration > XD6 Network: Tailscale, ad and tracker blocking in dnsmasq, DNS over HTTPS through dnscrypt-proxy, an IP blocklist on the WAN side, DHCP reservations as CSV, and firmware updates from this repository
+  - UPDATED: Base is 3004.388.13_2-gnuton1 plus Asuswrt-Merlin's 3004.388.13_4 branch, which is not released yet
   - NOTE: Every extra is off until you turn it on
-  - NOTE: Telegram and ntfy delivery, and backup to a real NAS share, are not tested on hardware yet
+  - NOTE: Tested on hardware: ad blocking, DNS over HTTPS, the update check and download
+  - NOTE: Not tested on hardware yet: joining a tailnet and traffic through it, the firewall rules of the IP blocklist, loading reservations from CSV, flashing from the update button
+  - NOTE: The image is 54 MB, 10 MB more than the previous release, because of Tailscale and dnscrypt-proxy
   - NOTE: The closed-source components still come from ASUS GPL 388_25573
 
-The notes below are gnuton's, for the upstream release this build is based on.
+The notes below are Asuswrt-Merlin's, for the 3004.388.13_4 branch this build includes.
