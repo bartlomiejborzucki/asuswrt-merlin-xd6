@@ -38,13 +38,14 @@ On an XD6 A1 used as a main router, upgraded in place from 3004.388.11 to 3004.3
 - AiMesh with a second XD6 on stock firmware, over Ethernet backhaul
 - From the extras: the Tweaks switches, `tcpdump`, loading the CIFS and NFS modules
 - From XD6 Network: ad blocking and DNS over HTTPS turned on and off, recovery after the DoH proxy was killed, the update check, and the download and checksum of a release image
+- Tailscale: login from the page, a direct connection to a phone on mobile data, and the router's web interface opened from that phone through the advertised LAN route
+- IP blocklist: 4612 networks loaded, packets from them dropped on the WAN port, private addresses left alone
 
 The notification scripts were run on the router against a local webhook listener before they were built into the image.
 
 Not tested on hardware yet:
 
-- Tailscale past the login link: joining a tailnet and traffic through it
-- The firewall rules of the IP blocklist
+- Tailscale: reaching other LAN devices through the router, and the exit node
 - Loading DHCP reservations from CSV, and flashing from the update button
 - Telegram and ntfy delivery, backup to a real NAS share, SNMP polling, and the mDNS reflector between two subnets
 
